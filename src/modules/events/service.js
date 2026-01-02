@@ -1,0 +1,270 @@
+import { pool, transaction } from '../../config/database.js';
+import { AppError } from '../../middleware/errorHandler.js';
+import { indexEvent, deleteEventFromIndex } from '../../config/meilisearch.js';
+
+export const createEvent = async (eventData) => {
+  return await transaction(async (client) => {
+    const {
+      organizerId,
+      title,
+      description,
+      categoryId,
+      venue,
+      cityId,
+      startDate,
+      endDate,
+      bannerImage,
+      totalSeats,
+      tags,
+      seatCategories,
+    } = eventData;
+    
+    // Create event
+    const eventResult = await client.query(
+      `INSERT INTO events (
+        organizer_id, title, description, category_id, venue, city_id,
+        start_date, end_date, banner_image, total_seats, available_seats, tags, status
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+      RETURNING *`,
+      [
+        organizerId,
+        title,
+        description,
+        categoryId,
+        venue,
+        cityId,
+        startDate,
+        endDate,
+        bannerImage,
+        totalSeats,
+        totalSeats,
+        tags || [],
+        'DRAFT',
+      ]
+    );
+    
+    const event = eventResult.rows[0];
+    
+    // Create seat categories and seats
+    for (const category of seatCategories) {
+      const categoryResult = await client.query(
+        `INSERT INTO seat_categories (event_id, name, price, total_seats, available_seats)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [event.id, category.name, category.price, category.quantity || category.totalSeats, category.quantity || category.totalSeats]
+      );
+      
+      const categoryId = categoryResult.rows[0].id;
+      
+      // Create seats
+      for (let i = 1; i <= (category.quantity || category.totalSeats); i++) {
+        const seatNumber = `${category.name.substring(0, 1).toUpperCase()}${i}`;
+        const row = Math.ceil(i / 10);
+        
+        await client.query(
+          `INSERT INTO seats (event_id, seat_category_id, seat_number, row, section, status)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [event.id, categoryId, seatNumber, row.toString(), category.name, 'AVAILABLE']
+        );
+      }
+    }
+    
+    return event;
+  });
+};
+
+export const getAllEvents = async (filters) => {
+  const { city, category, status, startDate, endDate, page, limit } = filters;
+  
+  let query = `
+    SELECT e.*, c.name as category_name, ci.name as city_name,
+           u.name as organizer_name,
+           (SELECT COUNT(*) FROM bookings b WHERE b.event_id = e.id AND b.status = 'CONFIRMED') as bookings_count
+    FROM events e
+    LEFT JOIN categories c ON e.category_id = c.id
+    LEFT JOIN cities ci ON e.city_id = ci.id
+    LEFT JOIN users u ON e.organizer_id = u.id
+    WHERE 1=1
+  `;
+  
+  const values = [];
+  let paramCount = 1;
+  
+  if (city) {
+    query += ` AND ci.id = $${paramCount++}`;
+    values.push(city);
+  }
+  
+  if (category) {
+    query += ` AND c.id = $${paramCount++}`;
+    values.push(category);
+  }
+  
+  if (status) {
+    query += ` AND e.status = $${paramCount++}`;
+    values.push(status);
+  }
+  
+  if (startDate) {
+    query += ` AND e.start_date >= $${paramCount++}`;
+    values.push(startDate);
+  }
+  
+  if (endDate) {
+    query += ` AND e.end_date <= $${paramCount++}`;
+    values.push(endDate);
+  }
+  
+  query += ` ORDER BY e.start_date ASC`;
+  
+  const offset = (page - 1) * limit;
+  query += ` LIMIT $${paramCount++} OFFSET $${paramCount++}`;
+  values.push(limit, offset);
+  
+  const result = await pool.query(query, values);
+  
+  // Get total count
+  const countQuery = query.replace(/SELECT.*FROM/, 'SELECT COUNT(*) FROM').split('ORDER BY')[0];
+  const countValues = values.slice(0, -2); // Remove LIMIT and OFFSET values
+  const countResult = await pool.query(countQuery, countValues);
+  const totalCount = parseInt(countResult.rows[0].count);
+  
+  return {
+    events: result.rows,
+    pagination: {
+      page,
+      limit,
+      total: totalCount,
+      pages: Math.ceil(totalCount / limit),
+    },
+  };
+};
+
+export const getEventById = async (eventId) => {
+  const result = await pool.query(
+    `SELECT e.*, 
+            c.name as category_name, c.slug as category_slug,
+            ci.name as city_name, ci.state as city_state,
+            u.name as organizer_name, u.email as organizer_email,
+            (SELECT json_agg(json_build_object(
+              'id', sc.id,
+              'name', sc.name,
+              'price', sc.price,
+              'totalSeats', sc.total_seats,
+              'availableSeats', sc.available_seats
+            )) FROM seat_categories sc WHERE sc.event_id = e.id) as seat_categories
+     FROM events e
+     LEFT JOIN categories c ON e.category_id = c.id
+     LEFT JOIN cities ci ON e.city_id = ci.id
+     LEFT JOIN users u ON e.organizer_id = u.id
+     WHERE e.id = $1`,
+    [eventId]
+  );
+  
+  if (result.rows.length === 0) {
+    throw new AppError('Event not found', 404);
+  }
+  
+  return result.rows[0];
+};
+
+export const updateEvent = async (eventId, userId, userRole, updates) => {
+  // Check ownership
+  const eventCheck = await pool.query(
+    'SELECT organizer_id FROM events WHERE id = $1',
+    [eventId]
+  );
+  
+  if (eventCheck.rows.length === 0) {
+    throw new AppError('Event not found', 404);
+  }
+  
+  if (userRole !== 'ADMIN' && eventCheck.rows[0].organizer_id !== userId) {
+    throw new AppError('Not authorized to update this event', 403);
+  }
+  
+  const fields = [];
+  const values = [];
+  let paramCount = 1;
+  
+  const allowedFields = ['title', 'description', 'venue', 'startDate', 'endDate', 'bannerImage', 'status', 'tags'];
+  
+  for (const field of allowedFields) {
+    if (updates[field] !== undefined) {
+      const dbField = field.replace(/([A-Z])/g, '_$1').toLowerCase();
+      fields.push(`${dbField} = $${paramCount++}`);
+      values.push(updates[field]);
+    }
+  }
+  
+  if (fields.length === 0) {
+    throw new AppError('No fields to update', 400);
+  }
+  
+  values.push(eventId);
+  
+  const result = await pool.query(
+    `UPDATE events SET ${fields.join(', ')}
+     WHERE id = $${paramCount}
+     RETURNING *`,
+    values
+  );
+  
+  // Update search index
+  if (result.rows[0].status === 'PUBLISHED') {
+    await indexEvent(result.rows[0]);
+  }
+  
+  return result.rows[0];
+};
+
+export const deleteEvent = async (eventId) => {
+  const result = await pool.query('DELETE FROM events WHERE id = $1 RETURNING id', [eventId]);
+  
+  if (result.rows.length === 0) {
+    throw new AppError('Event not found', 404);
+  }
+  
+  await deleteEventFromIndex(eventId);
+};
+
+export const getEventSeats = async (eventId) => {
+  const result = await pool.query(
+    `SELECT s.id, s.seat_number, s.row, s.section, s.status,
+            sc.name as category_name, sc.price
+     FROM seats s
+     JOIN seat_categories sc ON s.seat_category_id = sc.id
+     WHERE s.event_id = $1
+     ORDER BY sc.price DESC, s.seat_number`,
+    [eventId]
+  );
+  
+  return result.rows;
+};
+
+export const getEventsByOrganizer = async (organizerId) => {
+  const result = await pool.query(
+    `SELECT e.*, c.name as category_name, ci.name as city_name,
+            (SELECT COUNT(*) FROM bookings b WHERE b.event_id = e.id AND b.status = 'CONFIRMED') as bookings_count
+     FROM events e
+     LEFT JOIN categories c ON e.category_id = c.id
+     LEFT JOIN cities ci ON e.city_id = ci.id
+     WHERE e.organizer_id = $1
+     ORDER BY e.created_at DESC`,
+    [organizerId]
+  );
+  
+  return result.rows;
+};
+
+export const trackActivity = async (userId, eventId, activityType) => {
+  await pool.query(
+    'INSERT INTO user_activities (user_id, event_id, activity_type) VALUES ($1, $2, $3)',
+    [userId, eventId, activityType]
+  );
+  
+  // Update event popularity
+  await pool.query(
+    'UPDATE events SET popularity = popularity + 1 WHERE id = $1',
+    [eventId]
+  );
+};

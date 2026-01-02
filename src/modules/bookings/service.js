@@ -1,0 +1,312 @@
+import { pool, transaction } from '../../config/database.js';
+import { AppError } from '../../middleware/errorHandler.js';
+import { setSeatLock, getSeatLock, removeSeatLock } from '../../config/redis.js';
+import { config } from '../../config/env.js';
+import { nanoid } from 'nanoid';
+import { sendBookingConfirmation } from '../../utils/emailService.js';
+
+export const reserveSeats = async (userId, eventId, seatIds) => {
+  return await transaction(async (client) => {
+    // Check event exists and is bookable
+    const eventResult = await client.query(
+      'SELECT id, title, start_date, status FROM events WHERE id = $1',
+      [eventId]
+    );
+    
+    if (eventResult.rows.length === 0) {
+      throw new AppError('Event not found', 404);
+    }
+    
+    const event = eventResult.rows[0];
+    
+    if (event.status !== 'PUBLISHED') {
+      throw new AppError('Event is not available for booking', 400);
+    }
+    
+    // Check if event has already started
+    if (new Date(event.start_date) < new Date()) {
+      throw new AppError('Cannot book tickets for past events', 400);
+    }
+    
+    // Check seats availability and lock them
+    for (const seatId of seatIds) {
+      // Check Redis lock first
+      const redisLock = await getSeatLock(seatId);
+      if (redisLock && redisLock !== userId) {
+        throw new AppError('One or more seats are already being booked', 409);
+      }
+      
+      // Check DB status
+      const seatResult = await client.query(
+        'SELECT id, status, seat_number FROM seats WHERE id = $1 AND event_id = $2 FOR UPDATE',
+        [seatId, eventId]
+      );
+      
+      if (seatResult.rows.length === 0) {
+        throw new AppError('Invalid seat selection', 400);
+      }
+      
+      const seat = seatResult.rows[0];
+      
+      if (seat.status !== 'AVAILABLE') {
+        throw new AppError(`Seat ${seat.seat_number} is not available`, 409);
+      }
+      
+      // Soft lock in DB
+      await client.query(
+        'UPDATE seats SET status = $1, locked_by = $2, locked_at = NOW() WHERE id = $3',
+        ['SOFT_LOCKED', userId, seatId]
+      );
+      
+      // Lock in Redis (30 seconds)
+      await setSeatLock(seatId, userId, config.booking.softLockTimeout);
+    }
+    
+    // Calculate total amount
+    const seatsResult = await client.query(
+      `SELECT s.id, sc.price 
+       FROM seats s
+       JOIN seat_categories sc ON s.seat_category_id = sc.id
+       WHERE s.id = ANY($1)`,
+      [seatIds]
+    );
+    
+    const totalAmount = seatsResult.rows.reduce((sum, seat) => sum + parseFloat(seat.price), 0);
+    
+    // Create booking
+    const bookingExpiresAt = new Date(Date.now() + config.booking.hardLockTimeout * 1000);
+    
+    const bookingResult = await client.query(
+      `INSERT INTO bookings (user_id, event_id, total_amount, status, booking_expires_at)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING *`,
+      [userId, eventId, totalAmount, 'PENDING', bookingExpiresAt]
+    );
+    
+    const booking = bookingResult.rows[0];
+    
+    // Link seats to booking
+    for (const seat of seatsResult.rows) {
+      await client.query(
+        'INSERT INTO booking_seats (booking_id, seat_id, price) VALUES ($1, $2, $3)',
+        [booking.id, seat.id, seat.price]
+      );
+    }
+    
+    return {
+      ...booking,
+      seats: seatsResult.rows,
+      expiresIn: config.booking.hardLockTimeout,
+    };
+  });
+};
+
+export const confirmBooking = async (userId, bookingId, paymentId) => {
+  return await transaction(async (client) => {
+    // Get booking
+    const bookingResult = await client.query(
+      `SELECT b.*, e.title as event_title, e.start_date, u.email
+       FROM bookings b
+       JOIN events e ON b.event_id = e.id
+       JOIN users u ON b.user_id = u.id
+       WHERE b.id = $1 AND b.user_id = $2 FOR UPDATE`,
+      [bookingId, userId]
+    );
+    
+    if (bookingResult.rows.length === 0) {
+      throw new AppError('Booking not found', 404);
+    }
+    
+    const booking = bookingResult.rows[0];
+    
+    if (booking.status !== 'PENDING') {
+      throw new AppError('Booking is not in pending state', 400);
+    }
+    
+    if (new Date(booking.booking_expires_at) < new Date()) {
+      throw new AppError('Booking has expired', 400);
+    }
+    
+    // Update booking
+    await client.query(
+      `UPDATE bookings 
+       SET status = $1, payment_id = $2, payment_status = $3
+       WHERE id = $4`,
+      ['CONFIRMED', paymentId, 'COMPLETED', bookingId]
+    );
+    
+    // Get booked seats
+    const seatsResult = await client.query(
+      `SELECT s.id, s.seat_number
+       FROM seats s
+       JOIN booking_seats bs ON s.id = bs.seat_id
+       WHERE bs.booking_id = $1`,
+      [bookingId]
+    );
+    
+    // Update seats to SOLD and create tickets
+    const tickets = [];
+    
+    for (const seat of seatsResult.rows) {
+      // Update seat status
+      await client.query(
+        'UPDATE seats SET status = $1 WHERE id = $2',
+        ['SOLD', seat.id]
+      );
+      
+      // Remove Redis lock
+      await removeSeatLock(seat.id);
+      
+      // Create ticket
+      const ticketNumber = `TKT-${nanoid(10)}`;
+      const ticketResult = await client.query(
+        `INSERT INTO tickets (booking_id, user_id, event_id, seat_id, ticket_number, status)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING *`,
+        [bookingId, userId, booking.event_id, seat.id, ticketNumber, 'ACTIVE']
+      );
+      
+      tickets.push(ticketResult.rows[0]);
+    }
+    
+    // Update event available seats
+    await client.query(
+      'UPDATE events SET available_seats = available_seats - $1 WHERE id = $2',
+      [seatsResult.rows.length, booking.event_id]
+    );
+    
+    // Send confirmation email
+    await sendBookingConfirmation(booking.email, {
+      eventTitle: booking.event_title,
+      eventDate: booking.start_date,
+      seats: seatsResult.rows.map(s => s.seat_number),
+      totalAmount: booking.total_amount,
+    });
+    
+    return {
+      booking: bookingResult.rows[0],
+      tickets,
+    };
+  });
+};
+
+export const getBookingById = async (bookingId, userId) => {
+  const result = await pool.query(
+    `SELECT b.*, e.title as event_title, e.venue, e.start_date,
+            json_agg(json_build_object(
+              'id', s.id,
+              'seatNumber', s.seat_number,
+              'section', s.section,
+              'price', bs.price
+            )) as seats
+     FROM bookings b
+     JOIN events e ON b.event_id = e.id
+     JOIN booking_seats bs ON b.id = bs.booking_id
+     JOIN seats s ON bs.seat_id = s.id
+     WHERE b.id = $1 AND b.user_id = $2
+     GROUP BY b.id, e.title, e.venue, e.start_date`,
+    [bookingId, userId]
+  );
+  
+  if (result.rows.length === 0) {
+    throw new AppError('Booking not found', 404);
+  }
+  
+  return result.rows[0];
+};
+
+export const getUserBookings = async (userId, filters) => {
+  const { status, page, limit } = filters;
+  
+  let query = `
+    SELECT b.*, e.title as event_title, e.venue, e.start_date, e.banner_image,
+           (SELECT COUNT(*) FROM booking_seats bs WHERE bs.booking_id = b.id) as seat_count
+    FROM bookings b
+    JOIN events e ON b.event_id = e.id
+    WHERE b.user_id = $1
+  `;
+  
+  const values = [userId];
+  let paramCount = 2;
+  
+  if (status) {
+    query += ` AND b.status = $${paramCount++}`;
+    values.push(status);
+  }
+  
+  query += ` ORDER BY b.created_at DESC`;
+  
+  const offset = (page - 1) * limit;
+  query += ` LIMIT $${paramCount++} OFFSET $${paramCount++}`;
+  values.push(limit, offset);
+  
+  const result = await pool.query(query, values);
+  
+  return {
+    bookings: result.rows,
+    pagination: {
+      page,
+      limit,
+    },
+  };
+};
+
+export const cancelBooking = async (bookingId, userId) => {
+  return await transaction(async (client) => {
+    const bookingResult = await client.query(
+      'SELECT * FROM bookings WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      [bookingId, userId]
+    );
+    
+    if (bookingResult.rows.length === 0) {
+      throw new AppError('Booking not found', 404);
+    }
+    
+    const booking = bookingResult.rows[0];
+    
+    if (booking.status === 'CANCELLED') {
+      throw new AppError('Booking already cancelled', 400);
+    }
+    
+    if (booking.status === 'CONFIRMED') {
+      throw new AppError('Cannot cancel confirmed booking. Please contact support.', 400);
+    }
+    
+    // Release seats
+    const seatsResult = await client.query(
+      'SELECT seat_id FROM booking_seats WHERE booking_id = $1',
+      [bookingId]
+    );
+    
+    for (const seat of seatsResult.rows) {
+      await client.query(
+        'UPDATE seats SET status = $1, locked_by = NULL, locked_at = NULL WHERE id = $2',
+        ['AVAILABLE', seat.seat_id]
+      );
+      
+      await removeSeatLock(seat.seat_id);
+    }
+    
+    // Cancel booking
+    await client.query(
+      'UPDATE bookings SET status = $1 WHERE id = $2',
+      ['CANCELLED', bookingId]
+    );
+  });
+};
+
+export const extendReservation = async (bookingId, userId) => {
+  const result = await pool.query(
+    `UPDATE bookings 
+     SET booking_expires_at = booking_expires_at + INTERVAL '5 minutes'
+     WHERE id = $1 AND user_id = $2 AND status = 'PENDING'
+     RETURNING *`,
+    [bookingId, userId]
+  );
+  
+  if (result.rows.length === 0) {
+    throw new AppError('Cannot extend reservation', 400);
+  }
+  
+  return result.rows[0];
+};

@@ -1,0 +1,65 @@
+import express from 'express';
+import { body, param, query } from 'express-validator';
+import { validate } from '../../middleware/validator.js';
+import { authenticate, authorize } from '../../middleware/auth.js';
+import * as eventsController from './controller.js';
+
+const router = express.Router();
+
+// Public routes
+router.get('/', eventsController.getAllEvents);
+router.get('/:id', [param('id').isUUID(), validate], eventsController.getEventById);
+router.get('/:id/seats', [param('id').isUUID(), validate], eventsController.getEventSeats);
+
+// Protected routes - Organizer/Admin
+router.post(
+  '/',
+  authenticate,
+  authorize('ORGANIZER', 'ADMIN'),
+  [
+    body('title').trim().notEmpty(),
+    body('description').trim().notEmpty(),
+    body('categoryId').isUUID(),
+    body('venue').trim().notEmpty(),
+    body('cityId').isUUID(),
+    body('startDate').isISO8601(),
+    body('endDate').isISO8601(),
+    body('totalSeats').isInt({ min: 1 }),
+    body('seatCategories').isArray({ min: 1 }),
+    validate,
+  ],
+  eventsController.createEvent
+);
+
+router.put(
+  '/:id',
+  authenticate,
+  authorize('ORGANIZER', 'ADMIN'),
+  [
+    param('id').isUUID(),
+    body('title').optional().trim().notEmpty(),
+    body('description').optional().trim(),
+    body('venue').optional().trim().notEmpty(),
+    body('startDate').optional().isISO8601(),
+    body('endDate').optional().isISO8601(),
+    validate,
+  ],
+  eventsController.updateEvent
+);
+
+router.delete(
+  '/:id',
+  authenticate,
+  authorize('ADMIN'),
+  [param('id').isUUID(), validate],
+  eventsController.deleteEvent
+);
+
+router.get(
+  '/my/organized',
+  authenticate,
+  authorize('ORGANIZER', 'ADMIN'),
+  eventsController.getMyEvents
+);
+
+export default router;
