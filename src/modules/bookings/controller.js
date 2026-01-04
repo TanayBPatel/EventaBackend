@@ -5,15 +5,27 @@ export const reserveSeats = async (req, res, next) => {
   try {
     const { eventId, seatIds } = req.body;
     const userId = req.user.id;
+    const userEmail = req.user.email; // Ensure your auth middleware passes email
     
+    // 1. Create the booking in DB
     const booking = await bookingsService.reserveSeats(userId, eventId, seatIds);
+    
+    // 2. NEW: Generate the Polar Payment Link
+    const paymentUrl = await bookingsService.initiatePayment(
+      booking.id, 
+      userEmail, 
+      booking.total_amount
+    );
     
     await logAudit(userId, 'SEATS_RESERVED', 'booking', booking.id, { seatIds });
     
     res.status(201).json({
       success: true,
-      message: 'Seats reserved successfully',
-      data: { booking },
+      message: 'Seats reserved. Please complete payment within 10 minutes.',
+      data: { 
+        booking,
+        paymentUrl // Send this to the user
+      },
     });
   } catch (error) {
     next(error);

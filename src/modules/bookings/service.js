@@ -1,4 +1,5 @@
 import { pool, transaction } from '../../config/database.js';
+import { polar } from "../../config/polar.js";
 import { AppError } from '../../middleware/errorHandler.js';
 import { setSeatLock, getSeatLock, removeSeatLock } from '../../config/redis.js';
 import { config } from '../../config/env.js';
@@ -309,4 +310,20 @@ export const extendReservation = async (bookingId, userId) => {
   }
   
   return result.rows[0];
+};
+
+export const initiatePayment = async (bookingId, userEmail, amount) => {
+  const checkout = await polar.checkouts.create({
+    products: [process.env.POLAR_PRODUCT_ID],
+    successUrl: `${process.env.FRONTEND_URL}/success?bookingId=${bookingId}`,
+    customerEmail: userEmail,
+    // Convert decimal (5000.00) to integer (500000)
+    amount: Math.round(parseFloat(amount) * 100), 
+    currency: 'usd', 
+    metadata: {
+      bookingId: bookingId
+    }
+  });
+  
+  return checkout.url; 
 };

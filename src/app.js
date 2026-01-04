@@ -40,7 +40,13 @@ if (config.env === 'development') {
 }
 
 // Body parsing
-app.use(express.json());
+app.use((req, res, next) => {
+  if (req.originalUrl === '/api/bookings/webhook') {
+    next(); 
+  } else {
+    express.json()(req, res, next);
+  }
+});
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
@@ -96,6 +102,19 @@ app.get('/api/categories', async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+app.get('/success', (req, res) => {
+  const bookingId = req.query.bookingId;
+  res.status(200).send(`
+    <html>
+      <body style="font-family: sans-serif; text-align: center; padding: 50px;">
+        <h1 style="color: #2ecc71;">Payment Successful!</h1>
+        <p>Your booking ID: <strong>${bookingId}</strong></p>
+        <p>Check your email for tickets.</p>
+      </body>
+    </html>
+  `);
 });
 
 // 404 handler
