@@ -3,8 +3,11 @@ import { body, param } from 'express-validator';
 import { validate } from '../../middleware/validator.js';
 import { authenticate } from '../../middleware/auth.js';
 import * as bookingsController from './controller.js';
+import { handleWebhook } from './webhookHandler.js';
 
 const router = express.Router();
+// This route must be PUBLIC
+router.post('/webhook', express.raw({type: 'application/json'}), handleWebhook);
 
 // Reserve seats (soft lock)
 router.post(

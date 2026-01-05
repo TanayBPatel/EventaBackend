@@ -13,25 +13,34 @@
     "jobs:tickets": "node src/jobs/ticketLocker.js",
     "jobs:notifications": "node src/jobs/notificationSender.js"
   },
-  "keywords": ["event", "booking", "tickets"],
+  "keywords": [
+    "event",
+    "booking",
+    "tickets"
+  ],
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "express": "^4.18.2",
-    "pg": "^8.11.3",
-    "redis": "^4.6.12",
+    "@polar-sh/better-auth": "^1.6.3",
+    "@polar-sh/express": "^0.6.3",
+    "@polar-sh/sdk": "^0.42.1",
     "bcrypt": "^5.1.1",
-    "jsonwebtoken": "^9.0.2",
+    "better-auth": "^1.4.10",
     "cookie-parser": "^1.4.6",
     "cors": "^2.8.5",
-    "dotenv": "^16.3.1",
-    "express-validator": "^7.0.1",
-    "qrcode": "^1.5.3",
-    "nanoid": "^5.0.4",
     "date-fns": "^3.0.6",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "express-validator": "^7.0.1",
     "helmet": "^7.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "meilisearch": "^0.37.0",
     "morgan": "^1.10.0",
-    "meilisearch": "^0.37.0"
+    "nanoid": "^5.0.4",
+    "pg": "^8.11.3",
+    "qrcode": "^1.5.3",
+    "redis": "^4.6.12",
+    "zod": "^4.3.4"
   },
   "devDependencies": {
     "nodemon": "^3.0.2"

@@ -1,4 +1,5 @@
 import { pool, transaction } from '../../config/database.js';
+import { polar } from "../../config/polar.js";
 import { AppError } from '../../middleware/errorHandler.js';
 import { setSeatLock, getSeatLock, removeSeatLock } from '../../config/redis.js';
 import { config } from '../../config/env.js';
@@ -104,14 +105,25 @@ export const reserveSeats = async (userId, eventId, seatIds) => {
 export const confirmBooking = async (userId, bookingId, paymentId) => {
   return await transaction(async (client) => {
     // Get booking
-    const bookingResult = await client.query(
-      `SELECT b.*, e.title as event_title, e.start_date, u.email
-       FROM bookings b
-       JOIN events e ON b.event_id = e.id
-       JOIN users u ON b.user_id = u.id
-       WHERE b.id = $1 AND b.user_id = $2 FOR UPDATE`,
-      [bookingId, userId]
-    );
+    // If userId is provided (user action), verify ownership. 
+    // If null (webhook/system action), just find by ID.
+    let query = `
+      SELECT b.*, e.title as event_title, e.start_date, u.email
+      FROM bookings b
+      JOIN events e ON b.event_id = e.id
+      JOIN users u ON b.user_id = u.id
+      WHERE b.id = $1`;
+    
+    const params = [bookingId];
+
+    if (userId) {
+      query += ` AND b.user_id = $2`;
+      params.push(userId);
+    }
+
+    query += ` FOR UPDATE`;
+
+    const bookingResult = await client.query(query, params);
     
     if (bookingResult.rows.length === 0) {
       throw new AppError('Booking not found', 404);
@@ -163,7 +175,7 @@ export const confirmBooking = async (userId, bookingId, paymentId) => {
         `INSERT INTO tickets (booking_id, user_id, event_id, seat_id, ticket_number, status)
          VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING *`,
-        [bookingId, userId, booking.event_id, seat.id, ticketNumber, 'ACTIVE']
+        [bookingId, booking.user_id , booking.event_id, seat.id, ticketNumber, 'ACTIVE']
       );
       
       tickets.push(ticketResult.rows[0]);
@@ -309,4 +321,20 @@ export const extendReservation = async (bookingId, userId) => {
   }
   
   return result.rows[0];
+};
+
+export const initiatePayment = async (bookingId, userEmail, amount) => {
+  const checkout = await polar.checkouts.create({
+    products: [process.env.POLAR_PRODUCT_ID],
+    successUrl: `${process.env.FRONTEND_URL}/success?bookingId=${bookingId}`,
+    customerEmail: userEmail,
+    // Convert decimal (5000.00) to integer (500000)
+    amount: Math.round(parseFloat(amount) * 100), 
+    currency: 'usd', 
+    metadata: {
+      bookingId: bookingId
+    }
+  });
+  
+  return checkout.url; 
 };
