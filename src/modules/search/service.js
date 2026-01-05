@@ -4,6 +4,10 @@ import { pool } from '../../config/database.js';
 export const searchEvents = async (filters) => {
   const { query, city, category, limit, offset } = filters;
   
+  // Use PostgreSQL directly (skip MeiliSearch for now)
+  return await postgresSearch(filters);
+  
+  /* MeiliSearch disabled - uncomment to re-enable
   try {
     // Use MeiliSearch for text search
     const searchFilters = {
@@ -29,6 +33,7 @@ export const searchEvents = async (filters) => {
     // Fallback to PostgreSQL full-text search
     return await postgresSearch(filters);
   }
+  */
 };
 
 // Fallback PostgreSQL search
@@ -40,7 +45,7 @@ const postgresSearch = async (filters) => {
     FROM events e
     LEFT JOIN categories c ON e.category_id = c.id
     LEFT JOIN cities ci ON e.city_id = ci.id
-    WHERE e.status = 'PUBLISHED'
+    WHERE 1=1
   `;
   
   const values = [];
@@ -86,7 +91,7 @@ export const getAutocompleteSuggestions = async (query) => {
   const result = await pool.query(
     `SELECT DISTINCT title 
      FROM events 
-     WHERE status = 'PUBLISHED' AND title ILIKE $1
+     WHERE title ILIKE $1
      LIMIT 10`,
     [`%${query}%`]
   );
