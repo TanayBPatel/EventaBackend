@@ -96,7 +96,19 @@ export const getTrendingEvents = async (limit, cityId) => {
   return result.rows;
 };
 
-export const getNearbyEvents = async (cityId, limit) => {
+export const getNearbyEvents = async (cityName, limit) => {
+  // Lookup city ID by name
+  const cityResult = await pool.query(
+    'SELECT id FROM cities WHERE LOWER(name) = LOWER($1) AND is_active = true',
+    [cityName]
+  );
+  
+  if (cityResult.rows.length === 0) {
+    return [];
+  }
+  
+  const cityId = cityResult.rows[0].id;
+  
   const result = await pool.query(
     `SELECT e.*, c.name as category_name, ci.name as city_name
      FROM events e
@@ -113,7 +125,7 @@ export const getNearbyEvents = async (cityId, limit) => {
   return result.rows;
 };
 
-export const getEventsByCategory = async (categorySlug, limit, cityId) => {
+export const getEventsByCategory = async (categorySlug, limit, cityName) => {
   let query = `
     SELECT e.*, c.name as category_name, ci.name as city_name
     FROM events e
@@ -127,9 +139,17 @@ export const getEventsByCategory = async (categorySlug, limit, cityId) => {
   const values = [categorySlug];
   let paramCount = 2;
   
-  if (cityId) {
-    query += ` AND e.city_id = $${paramCount++}`;
-    values.push(cityId);
+  if (cityName) {
+    // Lookup city ID by name
+    const cityResult = await pool.query(
+      'SELECT id FROM cities WHERE LOWER(name) = LOWER($1) AND is_active = true',
+      [cityName]
+    );
+    
+    if (cityResult.rows.length > 0) {
+      query += ` AND e.city_id = $${paramCount++}`;
+      values.push(cityResult.rows[0].id);
+    }
   }
   
   query += ` ORDER BY e.start_date ASC LIMIT $${paramCount}`;
