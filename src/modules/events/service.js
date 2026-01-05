@@ -3,21 +3,62 @@ import { AppError } from '../../middleware/errorHandler.js';
 import { indexEvent, deleteEventFromIndex } from '../../config/meilisearch.js';
 
 export const createEvent = async (eventData) => {
+  const {
+    organizerId,
+    title,
+    description,
+    category,
+    venue,
+    city,
+    startDate,
+    endDate,
+    bannerImage,
+    totalSeats,
+    tags,
+    seatCategories,
+  } = eventData;
+  
+  // Lookup city by name
+  const cityResult = await pool.query(
+    'SELECT id FROM cities WHERE LOWER(name) = LOWER($1) AND is_active = true',
+    [city]
+  );
+  
+  // Lookup category by name or slug
+  const categoryResult = await pool.query(
+    'SELECT id FROM categories WHERE LOWER(name) = LOWER($1) OR LOWER(slug) = LOWER($1)',
+    [category]
+  );
+  
+  // If city or category not found, return available options
+  if (cityResult.rows.length === 0 || categoryResult.rows.length === 0) {
+    const [availableCities, availableCategories] = await Promise.all([
+      pool.query('SELECT id, name, state, country FROM cities WHERE is_active = true ORDER BY name'),
+      pool.query('SELECT id, name, slug, description FROM categories ORDER BY name')
+    ]);
+    
+    const errors = [];
+    if (cityResult.rows.length === 0) {
+      errors.push(`City "${city}" not found.`);
+    }
+    if (categoryResult.rows.length === 0) {
+      errors.push(`Category "${category}" not found.`);
+    }
+    
+    throw new AppError(
+      `${errors.join(' ')} Please select from the available options.`,
+      400,
+      {
+        availableCities: availableCities.rows,
+        availableCategories: availableCategories.rows
+      }
+    );
+  }
+  
+  const cityId = cityResult.rows[0].id;
+  const categoryId = categoryResult.rows[0].id;
+  
   return await transaction(async (client) => {
-    const {
-      organizerId,
-      title,
-      description,
-      categoryId,
-      venue,
-      cityId,
-      startDate,
-      endDate,
-      bannerImage,
-      totalSeats,
-      tags,
-      seatCategories,
-    } = eventData;
     
     // Create event
     const eventResult = await client.query(
@@ -75,6 +116,30 @@ export const createEvent = async (eventData) => {
 export const getAllEvents = async (filters) => {
   const { city, category, status, startDate, endDate, page, limit } = filters;
   
+  // Lookup city ID if city name provided
+  let cityId = null;
+  if (city) {
+    const cityResult = await pool.query(
+      'SELECT id FROM cities WHERE LOWER(name) = LOWER($1) AND is_active = true',
+      [city]
+    );
+    if (cityResult.rows.length > 0) {
+      cityId = cityResult.rows[0].id;
+    }
+  }
+  
+  // Lookup category ID if category name/slug provided
+  let categoryId = null;
+  if (category) {
+    const categoryResult = await pool.query(
+      'SELECT id FROM categories WHERE LOWER(name) = LOWER($1) OR LOWER(slug) = LOWER($1)',
+      [category]
+    );
+    if (categoryResult.rows.length > 0) {
+      categoryId = categoryResult.rows[0].id;
+    }
+  }
+  
   let query = `
     SELECT e.*, c.name as category_name, ci.name as city_name,
            u.name as organizer_name,
@@ -89,14 +154,14 @@ export const getAllEvents = async (filters) => {
   const values = [];
   let paramCount = 1;
   
-  if (city) {
+  if (cityId) {
     query += ` AND ci.id = $${paramCount++}`;
-    values.push(city);
+    values.push(cityId);
   }
   
-  if (category) {
+  if (categoryId) {
     query += ` AND c.id = $${paramCount++}`;
-    values.push(category);
+    values.push(categoryId);
   }
   
   if (status) {
@@ -122,9 +187,44 @@ export const getAllEvents = async (filters) => {
   
   const result = await pool.query(query, values);
   
-  // Get total count
-  const countQuery = query.replace(/SELECT.*FROM/, 'SELECT COUNT(*) FROM').split('ORDER BY')[0];
-  const countValues = values.slice(0, -2); // Remove LIMIT and OFFSET values
+  // Get total count - build a simpler count query
+  let countQuery = `
+    SELECT COUNT(*) 
+    FROM events e
+    LEFT JOIN categories c ON e.category_id = c.id
+    LEFT JOIN cities ci ON e.city_id = ci.id
+    LEFT JOIN users u ON e.organizer_id = u.id
+    WHERE 1=1
+  `;
+  
+  let countParamCount = 1;
+  const countValues = [];
+  
+  if (cityId) {
+    countQuery += ` AND ci.id = $${countParamCount++}`;
+    countValues.push(cityId);
+  }
+  
+  if (categoryId) {
+    countQuery += ` AND c.id = $${countParamCount++}`;
+    countValues.push(categoryId);
+  }
+  
+  if (status) {
+    countQuery += ` AND e.status = $${countParamCount++}`;
+    countValues.push(status);
+  }
+  
+  if (startDate) {
+    countQuery += ` AND e.start_date >= $${countParamCount++}`;
+    countValues.push(startDate);
+  }
+  
+  if (endDate) {
+    countQuery += ` AND e.end_date <= $${countParamCount++}`;
+    countValues.push(endDate);
+  }
+  
   const countResult = await pool.query(countQuery, countValues);
   const totalCount = parseInt(countResult.rows[0].count);
   
@@ -182,11 +282,51 @@ export const updateEvent = async (eventId, userId, userRole, updates) => {
     throw new AppError('Not authorized to update this event', 403);
   }
   
+  // Handle city lookup if provided
+  if (updates.city) {
+    const cityResult = await pool.query(
+      'SELECT id FROM cities WHERE LOWER(name) = LOWER($1) AND is_active = true',
+      [updates.city]
+    );
+    if (cityResult.rows.length === 0) {
+      const availableCities = await pool.query(
+        'SELECT id, name, state, country FROM cities WHERE is_active = true ORDER BY name'
+      );
+      throw new AppError(
+        `City "${updates.city}" not found. Please select from the available options.`,
+        400,
+        { availableCities: availableCities.rows }
+      );
+    }
+    updates.cityId = cityResult.rows[0].id;
+    delete updates.city;
+  }
+  
+  // Handle category lookup if provided
+  if (updates.category) {
+    const categoryResult = await pool.query(
+      'SELECT id FROM categories WHERE LOWER(name) = LOWER($1) OR LOWER(slug) = LOWER($1)',
+      [updates.category]
+    );
+    if (categoryResult.rows.length === 0) {
+      const availableCategories = await pool.query(
+        'SELECT id, name, slug, description FROM categories ORDER BY name'
+      );
+      throw new AppError(
+        `Category "${updates.category}" not found. Please select from the available options.`,
+        400,
+        { availableCategories: availableCategories.rows }
+      );
+    }
+    updates.categoryId = categoryResult.rows[0].id;
+    delete updates.category;
+  }
+  
   const fields = [];
   const values = [];
   let paramCount = 1;
   
-  const allowedFields = ['title', 'description', 'venue', 'startDate', 'endDate', 'bannerImage', 'status', 'tags'];
+  const allowedFields = ['title', 'description', 'venue', 'startDate', 'endDate', 'bannerImage', 'status', 'tags', 'cityId', 'categoryId'];
   
   for (const field of allowedFields) {
     if (updates[field] !== undefined) {
