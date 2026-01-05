@@ -1,21 +1,8 @@
 import { pool, transaction } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
-import { verifyQRPayload } from '../../utils/encryption.js';
 
-export const validateQRCode = async (qrPayload, eventId, scannerId) => {
-  // Verify QR signature
-  const payload = verifyQRPayload(qrPayload);
-  
-  if (!payload) {
-    throw new AppError('Invalid QR code', 400);
-  }
-  
-  // Check if QR matches event
-  if (payload.eventId !== eventId) {
-    throw new AppError('QR code does not match this event', 400);
-  }
-  
-  // Get ticket details
+export const validateQRCode = async (qrToken, eventId, scannerId) => {
+  // Get ticket details by QR token
   const ticketResult = await pool.query(
     `SELECT t.*, 
             u.name as user_name, u.email as user_email,
@@ -25,12 +12,12 @@ export const validateQRCode = async (qrPayload, eventId, scannerId) => {
      JOIN users u ON t.user_id = u.id
      JOIN seats s ON t.seat_id = s.id
      JOIN events e ON t.event_id = e.id
-     WHERE t.id = $1 AND t.event_id = $2`,
-    [payload.ticketId, eventId]
+     WHERE t.qr_payload = $1 AND t.event_id = $2`,
+    [qrToken, eventId]
   );
   
   if (ticketResult.rows.length === 0) {
-    throw new AppError('Ticket not found', 404);
+    throw new AppError('Invalid QR code or ticket not found', 404);
   }
   
   const ticket = ticketResult.rows[0];
@@ -69,15 +56,6 @@ export const validateQRCode = async (qrPayload, eventId, scannerId) => {
     };
   }
   
-  // Check if QR matches ticket
-  if (ticket.qr_payload !== qrPayload) {
-    return {
-      valid: false,
-      reason: 'INVALID_QR',
-      message: 'QR code does not match ticket',
-    };
-  }
-  
   // All validations passed
   return {
     valid: true,
@@ -93,35 +71,30 @@ export const validateQRCode = async (qrPayload, eventId, scannerId) => {
   };
 };
 
-export const markTicketAsUsed = async (ticketId, eventId, scannerId) => {
+export const markTicketAsUsed = async (qrToken, eventId, scannerId) => {
   return await transaction(async (client) => {
-    // Get ticket
-    const ticketResult = await client.query(
-      `SELECT * FROM tickets WHERE id = $1 AND event_id = $2 FOR UPDATE`,
-      [ticketId, eventId]
+    // Update ticket status directly using QR token
+    const result = await client.query(
+      `UPDATE tickets
+       SET
+         status = 'USED',
+         used_at = NOW(),
+         scanned_by = $2
+       WHERE
+         qr_payload = $1
+         AND event_id = $3
+         AND status = 'ACTIVE'
+         AND is_locked = true
+       RETURNING
+         id, booking_id, user_id, event_id, seat_id`,
+      [qrToken, scannerId, eventId]
     );
-    
-    if (ticketResult.rows.length === 0) {
-      throw new AppError('Ticket not found', 404);
+
+    if (result.rowCount === 0) {
+      throw new AppError('Invalid ticket or ticket already used', 400);
     }
-    
-    const ticket = ticketResult.rows[0];
-    
-    if (ticket.status === 'USED') {
-      throw new AppError('Ticket has already been used', 400);
-    }
-    
-    if (ticket.status !== 'ACTIVE' && ticket.status !== 'LOCKED') {
-      throw new AppError('Ticket is not valid for entry', 400);
-    }
-    
-    // Mark as used
-    await client.query(
-      `UPDATE tickets 
-       SET status = $1, used_at = NOW(), scanned_by = $2
-       WHERE id = $3`,
-      ['USED', scannerId, ticketId]
-    );
+
+    const ticket = result.rows[0];
     
     // Log in audit
     await client.query(
@@ -131,10 +104,12 @@ export const markTicketAsUsed = async (ticketId, eventId, scannerId) => {
         scannerId,
         'TICKET_ENTRY',
         'ticket',
-        ticketId,
+        ticket.id,
         JSON.stringify({ eventId, scanTime: new Date() }),
       ]
     );
+    
+    return ticket;
   });
 };
 

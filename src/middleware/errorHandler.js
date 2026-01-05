@@ -44,6 +44,7 @@ export const errorHandler = (err, req, res, next) => {
   res.status(err.statusCode || 500).json({
     success: false,
     message: err.message || 'Internal server error',
+    ...(err.data && { data: err.data }),
     ...(process.env.NODE_ENV === 'development' && { stack: err.stack }),
   });
 };
@@ -56,10 +57,11 @@ export const notFound = (req, res) => {
 };
 
 export class AppError extends Error {
-  constructor(message, statusCode = 500) {
+  constructor(message, statusCode = 500, data = null) {
     super(message);
     this.statusCode = statusCode;
     this.isOperational = true;
+    this.data = data;
     Error.captureStackTrace(this, this.constructor);
   }
 }

@@ -12,7 +12,7 @@ router.post(
   authenticate,
   authorize('ORGANIZER', 'ADMIN'),
   [
-    body('qrPayload').notEmpty(),
+    body('qrToken').notEmpty(),
     body('eventId').isUUID(),
     validate,
   ],
@@ -25,7 +25,7 @@ router.post(
   authenticate,
   authorize('ORGANIZER', 'ADMIN'),
   [
-    body('ticketId').isUUID(),
+    body('qrToken').notEmpty(),
     body('eventId').isUUID(),
     validate,
   ],

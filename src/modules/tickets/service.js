@@ -77,13 +77,13 @@ export const getTicketQRCode = async (ticketId, userId) => {
     }
     
     // Lock the ticket and generate QR
-    const qr = await generateQRCode(ticket.id, ticket.event_id, userId);
+    const qr = await generateQRCode();
     
     await pool.query(
       `UPDATE tickets 
        SET is_locked = true, locked_at = NOW(), qr_code = $1, qr_payload = $2
        WHERE id = $3`,
-      [qr.dataURL, qr.payload, ticketId]
+      [qr.dataURL, qr.token, ticketId]
     );
     
     return {

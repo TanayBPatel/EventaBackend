@@ -1,10 +1,10 @@
 import QRCode from 'qrcode';
-import { generateQRPayload } from './encryption.js';
+import { generateQRToken } from './encryption.js';
 
-export const generateQRCode = async (ticketId, eventId, userId) => {
+export const generateQRCode = async () => {
   try {
-    const payload = generateQRPayload(ticketId, eventId, userId);
-    const qrCodeDataURL = await QRCode.toDataURL(payload, {
+    const token = generateQRToken();
+    const qrCodeDataURL = await QRCode.toDataURL(token, {
       errorCorrectionLevel: 'H',
       type: 'image/png',
       width: 400,
@@ -13,7 +13,7 @@ export const generateQRCode = async (ticketId, eventId, userId) => {
     
     return {
       dataURL: qrCodeDataURL,
-      payload,
+      token,
     };
   } catch (error) {
     console.error('QR generation error:', error);
@@ -21,17 +21,17 @@ export const generateQRCode = async (ticketId, eventId, userId) => {
   }
 };
 
-export const generateQRCodeBuffer = async (ticketId, eventId, userId) => {
+export const generateQRCodeBuffer = async () => {
   try {
-    const payload = generateQRPayload(ticketId, eventId, userId);
-    const buffer = await QRCode.toBuffer(payload, {
+    const token = generateQRToken();
+    const buffer = await QRCode.toBuffer(token, {
       errorCorrectionLevel: 'H',
       type: 'png',
       width: 400,
       margin: 2,
     });
     
-    return buffer;
+    return { buffer, token };
   } catch (error) {
     console.error('QR generation error:', error);
     throw new Error('Failed to generate QR code');

@@ -3,9 +3,9 @@ import { logAudit } from '../../utils/logger.js';
 
 export const validateQR = async (req, res, next) => {
   try {
-    const { qrPayload, eventId } = req.body;
+    const { qrToken, eventId } = req.body;
     
-    const validation = await scanService.validateQRCode(qrPayload, eventId, req.user.id);
+    const validation = await scanService.validateQRCode(qrToken, eventId, req.user.id);
     
     res.json({
       success: true,
@@ -18,11 +18,11 @@ export const validateQR = async (req, res, next) => {
 
 export const markTicketUsed = async (req, res, next) => {
   try {
-    const { ticketId, eventId } = req.body;
+    const { qrToken, eventId } = req.body;
     
-    await scanService.markTicketAsUsed(ticketId, eventId, req.user.id);
+    const ticket = await scanService.markTicketAsUsed(qrToken, eventId, req.user.id);
     
-    await logAudit(req.user.id, 'TICKET_SCANNED', 'ticket', ticketId, { eventId });
+    await logAudit(req.user.id, 'TICKET_SCANNED', 'ticket', ticket.id, { eventId });
     
     res.json({
       success: true,

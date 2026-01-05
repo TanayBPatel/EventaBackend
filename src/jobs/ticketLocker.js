@@ -37,14 +37,14 @@ const lockTickets = async () => {
       for (const ticket of ticketsResult.rows) {
         try {
           // Generate QR code
-          const qr = await generateQRCode(ticket.id, event.id, ticket.user_id);
+          const qr = await generateQRCode();
           
           // Lock ticket and store QR
           await pool.query(
             `UPDATE tickets 
              SET is_locked = true, locked_at = NOW(), qr_code = $1, qr_payload = $2, status = 'LOCKED'
              WHERE id = $3`,
-            [qr.dataURL, qr.payload, ticket.id]
+            [qr.dataURL, qr.token, ticket.id]
           );
           
           // Create notification
@@ -84,7 +84,7 @@ const lockTickets = async () => {
     
     console.log('✅ Ticket lock job completed');
   } catch (error) {
-    console.error('❌ Ticket lock job error:', error);
+    console.error(' Ticket lock job error:', error);
   }
 };
 

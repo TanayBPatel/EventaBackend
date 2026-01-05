@@ -29,7 +29,7 @@ export const getAllEvents = async (req, res, next) => {
     const filters = {
       city,
       category,
-      status: status || 'PUBLISHED',
+      status,
       startDate,
       endDate,
       page: parseInt(page),
