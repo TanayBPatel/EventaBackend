@@ -10,18 +10,22 @@ export const register = async (req, res, next) => {
   try {
     const { email, password, name, role, city, phone } = req.body;
 
-    // Better Auth API handles the database insertion and Polar sync
-    const response = await auth.api.signUpEmail({
+    const { headers, response } = await auth.api.signUpEmail({
+      returnHeaders: true,
       body: {
         email,
         password,
         name,
-        // Custom fields are stored in the user metadata/extra fields
         role: role || 'USER',
         city,
         phone
       }
     });
+
+    const cookie = headers?.get("set-cookie");
+    if (cookie) {
+      res.setHeader("Set-Cookie", cookie);
+    }
 
     const user = response.user;
 
@@ -45,10 +49,16 @@ export const login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
 
-    // This verifies credentials and sets the secure HttpOnly cookie
-    const response = await auth.api.signInEmail({
-      body: { email, password }
+    const { headers, response } = await auth.api.signInEmail({
+      returnHeaders: true,
+      body: { email, password },
+      headers: req.headers,
     });
+
+    const cookie = headers?.get("set-cookie");
+    if (cookie) {
+      res.setHeader("Set-Cookie", cookie);
+    }
 
     await logAudit(response.user.id, 'USER_LOGGED_IN', 'user', response.user.id);
 
@@ -68,9 +78,15 @@ export const login = async (req, res, next) => {
  */
 export const logout = async (req, res, next) => {
   try {
-    await auth.api.signOut({
-      headers: req.headers
+    const { headers } = await auth.api.signOut({
+      headers: req.headers,
+      returnHeaders: true
     });
+
+    const cookie = headers?.get("set-cookie");
+    if (cookie) {
+      res.setHeader("Set-Cookie", cookie);
+    }
 
     res.json({
       success: true,

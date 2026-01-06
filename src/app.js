@@ -43,7 +43,8 @@ if (config.env === 'development') {
 
 // Body parsing
 app.use((req, res, next) => {
-  if (req.originalUrl === '/api/bookings/webhook') {
+  const url = req.originalUrl || "";
+  if (url === '/api/bookings/webhook') {
     next(); 
   } else {
     express.json()(req, res, next);

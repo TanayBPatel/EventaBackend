@@ -18,7 +18,6 @@ export const auth = betterAuth({
       updatedAt: "updated_at",
     },
   },
-  // ADD THIS MAPPING SECTION:
   account: {
     fields: {
       accountId: "account_id",
@@ -34,20 +33,37 @@ export const auth = betterAuth({
     },
   },
   session: {
+    expiresIn: 60 * 60 * 24 * 7, // 7 days
+    updateAge: 60 * 60 * 24, // 1 day
+    cookie: {
+      name: "better-auth.session_token",
+      attributes: {
+        // CRITICAL for Localhost testing:
+        secure: false, 
+        sameSite: "lax",
+        httpOnly: true,
+        path: "/",
+      }
+    },
     fields: {
       userId: "user_id",
       expiresAt: "expires_at",
       ipAddress: "ip_address",
       userAgent: "user_agent",
-    },
-  },
-  advanced: {
-    generateId: false,
-    database: {
-      generateId: false,
+      createdAt: "created_at",
+      updatedAt: "updated_at",
     },
   },
   emailAndPassword: { enabled: true },
+  advanced: {
+    generateId: false,
+    // This tells Better Auth to use cookies even if it's not a standard browser
+    defaultCookieAttributes: {
+      secure: false,
+      sameSite: "lax",
+      path: "/",
+    }
+  },
   plugins: [
     polar({
       client: polarClient,
@@ -61,4 +77,6 @@ export const auth = betterAuth({
       ],
     }),
   ],
+  // Add your frontend and backend URLs here
+  trustedOrigins: ["http://localhost:5001", "http://localhost:3000"],
 });
