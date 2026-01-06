@@ -10,7 +10,10 @@ const router = express.Router();
 router.post(
   '/register',
   [
-    body('email').isEmail().normalizeEmail(),
+    body('email').isEmail().normalizeEmail({
+      gmail_remove_dots: false,
+      gmail_remove_subaddress: false,
+    }),
     body('password').isLength({ min: 6 }),
     body('name').trim().notEmpty(),
     body('role').optional().isIn(['USER', 'ORGANIZER']),
@@ -23,7 +26,10 @@ router.post(
 router.post(
   '/login',
   [
-    body('email').isEmail().normalizeEmail(),
+    body('email').isEmail().normalizeEmail({
+      gmail_remove_dots: false,
+      gmail_remove_subaddress: false,
+    }),
     body('password').notEmpty(),
     validate,
   ],

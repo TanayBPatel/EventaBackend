@@ -323,18 +323,30 @@ export const extendReservation = async (bookingId, userId) => {
   return result.rows[0];
 };
 
-export const initiatePayment = async (bookingId, userEmail, amount) => {
-  const checkout = await polar.checkouts.create({
+export const initiatePayment = async (bookingId, userId, userEmail, amount) => {
+  // 1. Get the user's metadata to find their Polar Customer ID
+  const { pool } = await import('../../config/database.js');
+  const userResult = await pool.query('SELECT polar_customer_id FROM users WHERE id = $1', [userId]);
+  const customerId = userResult.rows[0]?.polar_customer_id;
+
+  const checkoutParams = {
     products: [process.env.POLAR_PRODUCT_ID],
     successUrl: `${process.env.FRONTEND_URL}/success?bookingId=${bookingId}`,
-    customerEmail: userEmail,
-    // Convert decimal (5000.00) to integer (500000)
     amount: Math.round(parseFloat(amount) * 100), 
     currency: 'usd', 
     metadata: {
       bookingId: bookingId
     }
-  });
+  };
+
+  if (customerId) {
+    checkoutParams.customerId = customerId;
+  } else {
+    checkoutParams.customerEmail = userEmail;
+  }
+
+  // 2. Create the checkout
+  const checkout = await polar.checkouts.create(checkoutParams);
   
   return checkout.url; 
 };

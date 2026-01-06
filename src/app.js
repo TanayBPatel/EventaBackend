@@ -7,6 +7,8 @@ import { config } from './config/env.js';
 import { connectRedis } from './config/redis.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { initializeSearchIndex } from './config/meilisearch.js';
+import { auth } from "./config/auth.js";
+import { toNodeHandler } from "better-auth/node";
 
 // Import routes
 import authRoutes from './modules/auth/routes.js';
@@ -18,6 +20,9 @@ import scanRoutes from './modules/scan/routes.js';
 import searchRoutes from './modules/search/routes.js';
 import homeRoutes from './modules/home/routes.js';
 import notificationsRoutes from './modules/notifications/routes.js';
+
+// Background jobs
+import './jobs/seatReleaser.js';
 
 const app = express();
 
@@ -41,7 +46,8 @@ if (config.env === 'development') {
 
 // Body parsing
 app.use((req, res, next) => {
-  if (req.originalUrl === '/api/bookings/webhook') {
+  const url = req.originalUrl || "";
+  if (url === '/api/bookings/webhook') {
     next(); 
   } else {
     express.json()(req, res, next);
@@ -49,6 +55,14 @@ app.use((req, res, next) => {
 });
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
+
+// 1. Mount your CUSTOM routes FIRST
+// This handles /api/auth/register and /api/auth/login using your controller
+app.use('/api/auth', authRoutes);
+
+// 2. Mount the Better Auth handler SECOND
+// This handles internal things like /api/auth/get-session or /api/auth/sign-out
+app.all("/api/auth/*", toNodeHandler(auth));
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -65,7 +79,6 @@ app.get('/api/ping', (req, res) => {
 });
 
 // API Routes
-app.use('/api/auth', authRoutes);
 app.use('/api/events', eventsRoutes);
 app.use('/api/bookings', bookingsRoutes);
 app.use('/api/tickets', ticketsRoutes);
