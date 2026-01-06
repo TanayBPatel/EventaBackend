@@ -16,6 +16,30 @@ export const auth = betterAuth({
       emailVerified: "email_verified",
       createdAt: "created_at",
       updatedAt: "updated_at",
+      polarCustomerId: "polar_customer_id",
+    },
+  },
+  databaseHooks: {
+    user: {
+      create: {
+        after: async (user) => {
+          try {
+            const customer = await polarClient.customers.getExternal({
+              externalId: user.id,
+            });
+            if (customer?.id) {
+              await pool.query(
+                'UPDATE users SET polar_customer_id = $1 WHERE id = $2',
+                [customer.id, user.id]
+              );
+              return { ...user, polarCustomerId: customer.id };
+            }
+          } catch (e) {
+            console.error('Polar customer sync failed', e);
+          }
+          return user;
+        },
+      },
     },
   },
   account: {
@@ -56,8 +80,9 @@ export const auth = betterAuth({
   },
   emailAndPassword: { enabled: true },
   advanced: {
-    generateId: false,
-    // This tells Better Auth to use cookies even if it's not a standard browser
+    database: {
+      generateId: "uuid"
+    },
     defaultCookieAttributes: {
       secure: false,
       sameSite: "lax",

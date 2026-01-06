@@ -13,7 +13,8 @@ export const reserveSeats = async (req, res, next) => {
     // 2. NEW: Generate the Polar Payment Link
     const paymentUrl = await bookingsService.initiatePayment(
       booking.id, 
-      userEmail, 
+      userId,
+      userEmail,
       booking.total_amount
     );
     
