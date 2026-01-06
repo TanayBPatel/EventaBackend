@@ -3,13 +3,22 @@ import { getSeatLock, removeSeatLock } from '../config/redis.js';
 
 const releaseSeat = async () => {
   try {
-    console.log('🔄 Running seat release job...');
+    // console.log('🔄 Running seat release job...');
     
     // Get all soft-locked seats that have expired
+    // BUT exclude seats that are part of an active (non-expired) PENDING booking
     const result = await pool.query(
-      `SELECT id, locked_by FROM seats 
-       WHERE status = 'SOFT_LOCKED' 
-       AND locked_at < NOW() - INTERVAL '30 seconds'`
+      `SELECT s.id, s.locked_by 
+       FROM seats s
+       WHERE s.status = 'SOFT_LOCKED' 
+       AND s.locked_at < NOW() - INTERVAL '30 seconds'
+       AND NOT EXISTS (
+         SELECT 1 FROM booking_seats bs
+         JOIN bookings b ON bs.booking_id = b.id
+         WHERE bs.seat_id = s.id
+         AND b.status = 'PENDING'
+         AND b.booking_expires_at > NOW()
+       )`
     );
     
     for (const seat of result.rows) {

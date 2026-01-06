@@ -21,6 +21,9 @@ import searchRoutes from './modules/search/routes.js';
 import homeRoutes from './modules/home/routes.js';
 import notificationsRoutes from './modules/notifications/routes.js';
 
+// Background jobs
+import './jobs/seatReleaser.js';
+
 const app = express();
 
 // Security middleware
