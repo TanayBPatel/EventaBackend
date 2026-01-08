@@ -27,6 +27,9 @@ export const listTicketForSale = async (userId, ticketId, price) => {
     if (ticket.is_locked) {
       throw new AppError('Cannot list locked ticket', 400);
     }
+    if (ticket.is_listed) {
+      throw new AppError('Ticket is already listed for sale', 400);
+    }
 
     // Check 24h window
     const eventStartDate = new Date(ticket.start_date);
@@ -35,9 +38,9 @@ export const listTicketForSale = async (userId, ticketId, price) => {
       throw new AppError('Cannot list ticket within 24 hours of event', 403);
     }
 
-    // 2. Lock Ticket
+    // 2. Mark ticket as listed (NOT locked)
     await client.query(
-      'UPDATE tickets SET is_locked = true, locked_at = NOW() WHERE id = $1',
+      'UPDATE tickets SET is_listed = true WHERE id = $1',
       [ticketId]
     );
 
@@ -158,16 +161,16 @@ export const executeMarketplaceTransfer = async (listingId, paymentId) => {
 // Revised signature to include buyerId
 export const completeMarketplacePurchase = async (listingId, buyerId, paymentId) => {
   return await transaction(async (client) => {
-    // 1. Fetch listing and lock ticket
+    // 1. Fetch listing and ticket details
     const listingResult = await client.query(
-      `SELECT ml.*, t.ticket_number, t.event_id, t.seat_id, t.booking_id
+      `SELECT ml.*, t.id as ticket_id, t.user_id as seller_id, t.ticket_number, t.event_id, t.seat_id, t.booking_id
        FROM marketplace_listings ml
        JOIN tickets t ON ml.ticket_id = t.id
        WHERE ml.id = $1 AND ml.status = 'ACTIVE' FOR UPDATE`,
       [listingId]
     );
 
-    if (listingResult.rows.length === 0) return; // Idempotency check
+    if (listingResult.rows.length === 0) return; // Idempotency
 
     const listing = listingResult.rows[0];
 
@@ -176,25 +179,63 @@ export const completeMarketplacePurchase = async (listingId, buyerId, paymentId)
 
     // 3. ARCHIVE THE OLD TICKET (Seller loses access completely)
     await client.query(
-      "UPDATE tickets SET status = 'TRANSFERRED', is_locked = true WHERE id = $1",
+      "UPDATE tickets SET status = 'TRANSFERRED', is_locked = false, is_listed = false WHERE id = $1",
       [listing.ticket_id]
     );
 
-    // 4. ISSUE A BRAND NEW TICKET FOR THE BUYER (New QR Code security)
+    // 4. ISSUE A BRAND NEW TICKET FOR THE BUYER (Invalidate & Re-issue)
     const newTicketResult = await client.query(
-      `INSERT INTO tickets (user_id, event_id, seat_id, booking_id, ticket_number, status, is_locked)
-       VALUES ($1, $2, $3, $4, $5, 'ACTIVE', false)
+      `INSERT INTO tickets (booking_id, user_id, event_id, seat_id, ticket_number, status, is_locked, is_listed)
+       VALUES ($1, $2, $3, $4, $5, 'ACTIVE', false, false)
        RETURNING id`,
       [
-        buyerId, 
-        listing.event_id, 
-        listing.seat_id, 
-        listing.booking_id, 
-        `${listing.ticket_number}-R` // 'R' for Resale
+        listing.booking_id,
+        buyerId,
+        listing.event_id,
+        listing.seat_id,
+        `${listing.ticket_number}-R`
       ]
     );
 
     // 5. Audit Log for the transfer
-    console.log(`✅ Ticket ${listing.ticket_id} invalidated. New Ticket ${newTicketResult.rows[0].id} issued to Buyer ${buyerId}`);
+    console.log(`✅ Ticket ${listing.ticket_id} transferred. New Ticket ${newTicketResult.rows[0].id} issued to Buyer ${buyerId}`);
+  });
+};
+
+export const cancelListing = async (userId, listingId) => {
+  return await transaction(async (client) => {
+    // 1. Fetch listing and ticket with locking
+    const listingResult = await client.query(
+      `SELECT ml.*, t.user_id 
+       FROM marketplace_listings ml
+       JOIN tickets t ON ml.ticket_id = t.id
+       WHERE ml.id = $1 AND ml.status = 'ACTIVE' FOR UPDATE`,
+      [listingId]
+    );
+
+    if (listingResult.rows.length === 0) {
+      throw new AppError('Active listing not found', 404);
+    }
+
+    const listing = listingResult.rows[0];
+
+    // 2. Verify Ownership
+    if (listing.seller_id !== userId) {
+      throw new AppError('You are not the seller of this listing', 403);
+    }
+
+    // 3. Cancel Listing
+    await client.query(
+      "UPDATE marketplace_listings SET status = 'CANCELLED' WHERE id = $1",
+      [listingId]
+    );
+
+    // 4. Unlock Ticket (Set is_listed = false)
+    await client.query(
+      "UPDATE tickets SET is_listed = false, is_locked = false WHERE id = $1",
+      [listing.ticket_id]
+    );
+
+    return { message: 'Listing cancelled successfully' };
   });
 };

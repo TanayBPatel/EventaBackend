@@ -15,7 +15,6 @@ import authRoutes from './modules/auth/routes.js';
 import eventsRoutes from './modules/events/routes.js';
 import bookingsRoutes from './modules/bookings/routes.js';
 import ticketsRoutes from './modules/tickets/routes.js';
-import transfersRoutes from './modules/transfers/routes.js';
 import scanRoutes from './modules/scan/routes.js';
 import searchRoutes from './modules/search/routes.js';
 import homeRoutes from './modules/home/routes.js';
@@ -83,7 +82,7 @@ app.get('/api/ping', (req, res) => {
 app.use('/api/events', eventsRoutes);
 app.use('/api/bookings', bookingsRoutes);
 app.use('/api/tickets', ticketsRoutes);
-app.use('/api/transfers', transfersRoutes);
+app.use('/api/marketplace', marketplaceRoutes);
 app.use('/api/scan', scanRoutes);
 app.use('/api/search', searchRoutes);
 app.use('/api/home', homeRoutes);

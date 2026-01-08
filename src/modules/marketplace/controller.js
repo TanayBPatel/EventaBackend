@@ -42,3 +42,17 @@ export const buyTicket = async (req, res, next) => {
     next(error);
   }
 };
+
+export const cancelListing = async (req, res, next) => {
+  try {
+    const listingId = req.params.id;
+    await marketplaceService.cancelListing(req.user.id, listingId);
+    
+    res.json({
+      success: true,
+      message: 'Listing cancelled successfully'
+    });
+  } catch (error) {
+    next(error);
+  }
+};

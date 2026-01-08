@@ -29,4 +29,12 @@ router.post(
   marketplaceController.buyTicket
 );
 
+// Cancel listing
+router.post(
+  '/:id/cancel',
+  authenticate,
+  [param('id').isUUID(), validate],
+  marketplaceController.cancelListing
+);
+
 export default router;
