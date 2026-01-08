@@ -15,12 +15,12 @@ import authRoutes from './modules/auth/routes.js';
 import eventsRoutes from './modules/events/routes.js';
 import bookingsRoutes from './modules/bookings/routes.js';
 import ticketsRoutes from './modules/tickets/routes.js';
-import transfersRoutes from './modules/transfers/routes.js';
 import scanRoutes from './modules/scan/routes.js';
 import searchRoutes from './modules/search/routes.js';
 import homeRoutes from './modules/home/routes.js';
 import notificationsRoutes from './modules/notifications/routes.js';
-
+import marketplaceRoutes from './modules/marketplace/routes.js';
+import walletRoutes from './modules/wallet/routes.js';
 // Background jobs
 import './jobs/seatReleaser.js';
 
@@ -82,7 +82,8 @@ app.get('/api/ping', (req, res) => {
 app.use('/api/events', eventsRoutes);
 app.use('/api/bookings', bookingsRoutes);
 app.use('/api/tickets', ticketsRoutes);
-app.use('/api/transfers', transfersRoutes);
+app.use('/api/marketplace', marketplaceRoutes);
+app.use('/api/wallet', walletRoutes);
 app.use('/api/scan', scanRoutes);
 app.use('/api/search', searchRoutes);
 app.use('/api/home', homeRoutes);
@@ -125,6 +126,20 @@ app.get('/success', (req, res) => {
         <h1 style="color: #2ecc71;">Payment Successful!</h1>
         <p>Your booking ID: <strong>${bookingId}</strong></p>
         <p>Check your email for tickets.</p>
+      </body>
+    </html>
+  `);
+});
+
+app.get('/marketplace/success', (req, res) => {
+  const listingId = req.query.listingId;
+  res.status(200).send(`
+    <html>
+      <body style="font-family: sans-serif; text-align: center; padding: 50px;">
+        <h1 style="color: #2ecc71;">Marketplace Purchase Successful!</h1>
+        <p>You have successfully bought the ticket for listing: <strong>${listingId}</strong></p>
+        <p>The new ticket has been added to your "My Tickets" section.</p>
+        <button onclick="window.location.href='${config.frontend.url}/my-tickets'">View My Tickets</button>
       </body>
     </html>
   `);
