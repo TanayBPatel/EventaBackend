@@ -31,12 +31,21 @@ export const getListings = async (req, res, next) => {
 export const buyTicket = async (req, res, next) => {
   try {
     const listingId = req.params.id;
-    const paymentUrl = await marketplaceService.buyTicket(listingId, req.user.id, req.user.email);
+    const { useWallet } = req.body; // Expect useWallet in body
+    const result = await marketplaceService.buyTicket(listingId, req.user.id, req.user.email, useWallet);
     
+    if (result.method === 'WALLET') {
+      return res.json({
+        success: true,
+        message: 'Purchase successful via Wallet',
+        data: result
+      });
+    }
+
     res.json({
       success: true,
       message: 'Payment initiated',
-      data: { paymentUrl }
+      data: { paymentUrl: result }
     });
   } catch (error) {
     next(error);

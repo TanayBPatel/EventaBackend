@@ -2,6 +2,7 @@ import { pool, transaction } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { polar } from "../../config/polar.js";
 import { subHours } from 'date-fns';
+import { adjustBalance, creditSeller } from '../wallet/service.js';
 
 export const listTicketForSale = async (userId, ticketId, price) => {
   return await transaction(async (client) => {
@@ -71,7 +72,48 @@ export const getActiveListings = async () => {
   return result.rows;
 };
 
-export const buyTicket = async (listingId, buyerId, buyerEmail) => {
+export const buyTicket = async (listingId, buyerId, buyerEmail, useWallet = false) => {
+  if (useWallet) {
+    return await transaction(async (client) => {
+      // Fetch listing to get price
+      const listingResult = await client.query(
+        `SELECT ml.* FROM marketplace_listings ml
+         WHERE ml.id = $1 AND ml.status = 'ACTIVE' FOR UPDATE`,
+        [listingId]
+      );
+      
+      if (listingResult.rows.length === 0) {
+        throw new AppError('Listing not found or not active', 404);
+      }
+      
+      const listing = listingResult.rows[0];
+      
+      if (listing.seller_id === buyerId) {
+        throw new AppError('Cannot buy your own ticket', 400);
+      }
+      
+      const price = parseFloat(listing.price);
+      
+      // 1. Debit Buyer
+      await adjustBalance(
+        client, 
+        buyerId, 
+        price, 
+        'DEBIT', 
+        'PURCHASE', 
+        listingId, 
+        'MARKETPLACE_LISTING',
+        { seller_id: listing.seller_id }
+      );
+       
+      // 2. Complete Purchase (Credit Seller + Transfer Ticket)
+      // Pass existing client to maintain atomicity
+      await completeMarketplacePurchase(listingId, buyerId, `WALLET_${Date.now()}`, client);
+       
+      return { success: true, method: 'WALLET', message: 'Purchase completed via Wallet' };
+    });
+  }
+
   const listingResult = await pool.query(
     `SELECT ml.*, u.polar_customer_id
      FROM marketplace_listings ml
@@ -158,9 +200,9 @@ export const executeMarketplaceTransfer = async (listingId, paymentId) => {
   });
 };
 
-// Revised signature to include buyerId
-export const completeMarketplacePurchase = async (listingId, buyerId, paymentId) => {
-  return await transaction(async (client) => {
+// Revised signature to include buyerId and optional existingClient
+export const completeMarketplacePurchase = async (listingId, buyerId, paymentId, existingClient = null) => {
+  const operation = async (client) => {
     // 1. Fetch listing and ticket details
     const listingResult = await client.query(
       `SELECT ml.*, t.id as ticket_id, t.user_id as seller_id, t.ticket_number, t.event_id, t.seat_id, t.booking_id
@@ -196,10 +238,30 @@ export const completeMarketplacePurchase = async (listingId, buyerId, paymentId)
         `${listing.ticket_number}-R`
       ]
     );
+    
+    // 5. Credit Seller (Calculates Fee & Payout internally)
+    const { payout, fee } = await creditSeller(
+      client,
+      listing.seller_id,
+      parseFloat(listing.price),
+      listing.id
+    );
 
-    // 5. Audit Log for the transfer
-    console.log(`✅ Ticket ${listing.ticket_id} transferred. New Ticket ${newTicketResult.rows[0].id} issued to Buyer ${buyerId}`);
-  });
+    // 6. Audit Log for the transfer
+    console.log(`✅ Ticket ${listing.ticket_id} transferred. New Ticket ${newTicketResult.rows[0].id} issued to Buyer ${buyerId}. Seller credited ${payout}.`);
+    
+    return { 
+      newTicketId: newTicketResult.rows[0].id, 
+      sellerPayout: payout,
+      platformFee: fee 
+    };
+  };
+
+  if (existingClient) {
+    return await operation(existingClient);
+  } else {
+    return await transaction(operation);
+  }
 };
 
 export const cancelListing = async (userId, listingId) => {

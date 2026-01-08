@@ -20,7 +20,7 @@ import searchRoutes from './modules/search/routes.js';
 import homeRoutes from './modules/home/routes.js';
 import notificationsRoutes from './modules/notifications/routes.js';
 import marketplaceRoutes from './modules/marketplace/routes.js';
-
+import walletRoutes from './modules/wallet/routes.js';
 // Background jobs
 import './jobs/seatReleaser.js';
 
@@ -83,6 +83,7 @@ app.use('/api/events', eventsRoutes);
 app.use('/api/bookings', bookingsRoutes);
 app.use('/api/tickets', ticketsRoutes);
 app.use('/api/marketplace', marketplaceRoutes);
+app.use('/api/wallet', walletRoutes);
 app.use('/api/scan', scanRoutes);
 app.use('/api/search', searchRoutes);
 app.use('/api/home', homeRoutes);
