@@ -20,6 +20,7 @@ import scanRoutes from './modules/scan/routes.js';
 import searchRoutes from './modules/search/routes.js';
 import homeRoutes from './modules/home/routes.js';
 import notificationsRoutes from './modules/notifications/routes.js';
+import marketplaceRoutes from './modules/marketplace/routes.js';
 
 // Background jobs
 import './jobs/seatReleaser.js';
