@@ -130,6 +130,20 @@ app.get('/success', (req, res) => {
   `);
 });
 
+app.get('/marketplace/success', (req, res) => {
+  const listingId = req.query.listingId;
+  res.status(200).send(`
+    <html>
+      <body style="font-family: sans-serif; text-align: center; padding: 50px;">
+        <h1 style="color: #2ecc71;">Marketplace Purchase Successful!</h1>
+        <p>You have successfully bought the ticket for listing: <strong>${listingId}</strong></p>
+        <p>The new ticket has been added to your "My Tickets" section.</p>
+        <button onclick="window.location.href='${config.frontend.url}/my-tickets'">View My Tickets</button>
+      </body>
+    </html>
+  `);
+});
+
 // 404 handler
 app.use(notFound);
 
