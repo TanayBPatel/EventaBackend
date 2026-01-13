@@ -1,4 +1,4 @@
-import app from './app.js';
+import {app,httpServer} from './app.js';
 import { config } from './config/env.js';
 import { pool } from './config/database.js';
 
@@ -14,7 +14,7 @@ pool.query('SELECT NOW()', (err, res) => {
 });
 
 // Start server
-const server = app.listen(PORT, () => {
+const server = httpServer.listen(PORT, () => {
   console.log('\n🚀 Server is running!');
   console.log(`📍 Environment: ${config.env}`);
   console.log(`📍 Port: ${PORT}`);

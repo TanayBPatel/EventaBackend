@@ -103,5 +103,10 @@ export const auth = betterAuth({
     }),
   ],
   // Add your frontend and backend URLs here
-  trustedOrigins: ["http://localhost:5001", "http://localhost:3000"],
+  // trustedOrigins: ["http://localhost:5001", "http://localhost:3000",],
+  trustedOrigins: ["http://localhost:5050"],
+    cors: {
+        origin: "http://localhost:5050",
+        credentials: true
+    }
 });

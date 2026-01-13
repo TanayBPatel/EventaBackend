@@ -72,7 +72,7 @@ const releaseSeat = async () => {
       console.log(`Expired booking ${booking.id}`);
     }
     
-    console.log('✅ Seat release job completed');
+    // console.log('✅ Seat release job completed');
   } catch (error) {
     console.error('❌ Seat release job error:', error);
   }

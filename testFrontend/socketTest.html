@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Socket Test</title>
+</head>
+<body>
+  <h1>Socket.IO + Better Auth Test</h1>
+
+  <form id="loginForm">
+    <input type="email" id="email" placeholder="Email" required />
+    <br /><br />
+    <input type="password" id="password" placeholder="Password" required />
+    <br /><br />
+    <button type="submit">Login</button>
+  </form>
+
+  <p id="loginStatus"></p>
+  <hr />
+  <div id="status">Socket: Disconnected</div>
+
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <script>
+    let socket;
+
+    const loginForm = document.getElementById("loginForm");
+    const loginStatus = document.getElementById("loginStatus");
+    const socketStatus = document.getElementById("status");
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+
+      try {
+        const res = await fetch("http://localhost:5001/api/auth/login", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          credentials: "include", // 🔑 REQUIRED for cookies
+          body: JSON.stringify({
+            email,
+            password,
+          }),
+        });
+
+        if (!res.ok) {
+          throw new Error("Login failed");
+        }
+        console.log(res)
+
+        loginStatus.textContent = "Login successful ✅";
+        connectSocket();
+      } catch (err) {
+        loginStatus.textContent = "Login error ❌";
+        console.error(err);
+      }
+    });
+
+    function connectSocket() {
+      socket = io("http://localhost:5001", {
+        withCredentials: true, 
+      });
+
+      socket.on("connect", () => {
+        socketStatus.textContent = "Socket Connected: " + socket.id;
+        console.log("Socket connected:", socket.id);
+      });
+
+      socket.on("notification", () => {
+        console.log("Received notification from server");
+      });
+
+      socket.on("connect_error", (err) => {
+        console.error("Socket error:", err.message);
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,6 +1,23 @@
 import * as bookingsService from './service.js';
 import { logAudit } from '../../utils/logger.js';
+import { createEvent } from '../events/service.js';
+import {scheduleEventReminder} from '../../queue/controller.js'
+import { pool } from '../../config/database.js';
 
+const getEventFromBooking = async (bookingId) => {
+  const query = `
+    SELECT 
+      e.id AS event_id,
+      e.title,
+      e.start_date AS start_time
+    FROM bookings b
+    JOIN events e ON e.id = b.event_id
+    WHERE b.id = $1
+  `;
+
+  const { rows } = await pool.query(query, [bookingId]);
+  return rows[0];
+};
 export const reserveSeats = async (req, res, next) => {
   try {
     const { eventId, seatIds } = req.body;
@@ -33,15 +50,37 @@ export const reserveSeats = async (req, res, next) => {
   }
 };
 
+// CREATE TABLE public.notifications (
+//   id uuid NOT NULL DEFAULT uuid_generate_v4(),
+//   user_id uuid NOT NULL,
+//   title character varying NOT NULL,
+//   message text NOT NULL,
+//   type character varying NOT NULL,
+//   is_read boolean DEFAULT false,
+//   metadata jsonb DEFAULT '{}'::jsonb,
+//   created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+//   CONSTRAINT notifications_pkey PRIMARY KEY (id),
+//   CONSTRAINT notifications_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id)
+// );
+
 export const confirmBooking = async (req, res, next) => {
   try {
     const { bookingId, paymentId } = req.body;
     const userId = req.user.id;
     
-    const result = await bookingsService.confirmBooking(userId, bookingId, paymentId);
+    const result = await bookingsService.confirmBooking(userId, bookingId, paymentId); 
     
     await logAudit(userId, 'BOOKING_CONFIRMED', 'booking', bookingId, { paymentId });
-    
+    const data = await getEventFromBooking(bookingId);
+    await scheduleEventReminder({
+      userId,
+      eventId: data.event_id,
+      title: data.title,
+      startTime: data.startTime,
+      email: req.user.email
+    });
+
+
     res.json({
       success: true,
       message: 'Booking confirmed successfully',
@@ -55,6 +94,17 @@ export const confirmBooking = async (req, res, next) => {
 export const getBooking = async (req, res, next) => {
   try {
     const booking = await bookingsService.getBookingById(req.params.id, req.user.id);
+    const bookingId = req.params.id;
+    const userId = req.user.id;
+    //for testing ye niche ke 8 lines
+     const data = await getEventFromBooking(bookingId);
+    await scheduleEventReminder({
+      userId,
+      eventId: data.event_id,
+      title: data.title,
+      startTime: data.startTime,
+      email: req.user.email
+    });
     
     res.json({
       success: true,

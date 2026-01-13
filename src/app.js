@@ -21,19 +21,39 @@ import homeRoutes from './modules/home/routes.js';
 import notificationsRoutes from './modules/notifications/routes.js';
 import marketplaceRoutes from './modules/marketplace/routes.js';
 import walletRoutes from './modules/wallet/routes.js';
+import { sendTestEmail } from './email/controller.js';
+
+import { setupBullBoard } from "./queue/ui/bullboard.js";
+//socket
+import {socketInit} from './socket/socketServer.js'
 // Background jobs
 import './jobs/seatReleaser.js';
 
+import { createServer } from "http";
+import { Server } from "socket.io";
+
 const app = express();
+setupBullBoard(app);
+const httpServer = createServer(app);
+socketInit(httpServer);
+
 
 // Security middleware
 app.use(helmet());
 
 // CORS
+//replace when frontend is ready madhrchd
+// app.use(
+//   cors({
+//     origin: config.frontend.url,
+//     credentials: true,
+//   })
+// );
 app.use(
   cors({
-    origin: config.frontend.url,
+    origin: "http://localhost:5050", // Match your frontend URL exactly
     credentials: true,
+    methods: ["GET", "POST"]
   })
 );
 
@@ -88,6 +108,7 @@ app.use('/api/scan', scanRoutes);
 app.use('/api/search', searchRoutes);
 app.use('/api/home', homeRoutes);
 app.use('/api/notifications', notificationsRoutes);
+app.use("/send", sendTestEmail);
 
 // Cities and Categories (simple routes)
 app.get('/api/cities', async (req, res, next) => {
@@ -167,5 +188,4 @@ const initializeServices = async () => {
 };
 
 initializeServices();
-
-export default app;
+export {app,httpServer} ;
