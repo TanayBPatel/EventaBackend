@@ -37,4 +37,11 @@ router.post(
   marketplaceController.cancelListing
 );
 
+// Check status (Pollable)
+router.get(
+  '/:id/status',
+  [param('id').isUUID(), validate],
+  marketplaceController.checkListingStatus
+);
+
 export default router;

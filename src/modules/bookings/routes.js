@@ -34,6 +34,13 @@ router.post(
   bookingsController.confirmBooking
 );
 
+// Check status (Pollable)
+router.get(
+  '/:id/status',
+  [param('id').isUUID(), validate],
+  bookingsController.checkBookingStatus
+);
+
 // Get booking by ID
 router.get(
   '/:id',

@@ -65,3 +65,22 @@ export const cancelListing = async (req, res, next) => {
     next(error);
   }
 };
+
+export const checkListingStatus = async (req, res, next) => {
+  try {
+    const listingId = req.params.id;
+    const { pool } = await import('../../config/database.js');
+    const result = await pool.query('SELECT status FROM marketplace_listings WHERE id = $1', [listingId]);
+    
+    if (result.rows.length === 0) {
+       return res.status(404).json({ success: false, message: 'Listing not found' });
+    }
+    
+    res.json({
+      success: true,
+      status: result.rows[0].status
+    });
+  } catch (error) {
+    next(error);
+  }
+};

@@ -91,6 +91,29 @@ export const confirmBooking = async (req, res, next) => {
   }
 };
 
+export const checkBookingStatus = async (req, res, next) => {
+  try {
+    const bookingId = req.params.id;
+    // We don't restrict this to userId because redirect might happen before auth loads on frontend,
+    // or we can just fetch by ID. Ideally, we should check auth if possible.
+    // For now, let's allow fetching status by ID but minimal info.
+    
+    // Using a service method that doesn't require user ID (system level check) or use existing if user authenticated
+    const { pool } = await import('../../config/database.js');
+    const result = await pool.query('SELECT status FROM bookings WHERE id = $1', [bookingId]);
+    
+    if (result.rows.length === 0) {
+       return res.status(404).json({ success: false, message: 'Booking not found' });
+    }
+    
+    res.json({
+      success: true,
+      status: result.rows[0].status
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 export const getBooking = async (req, res, next) => {
   try {
     const booking = await bookingsService.getBookingById(req.params.id, req.user.id);

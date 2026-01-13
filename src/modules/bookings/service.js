@@ -131,6 +131,12 @@ export const confirmBooking = async (userId, bookingId, paymentId) => {
     
     const booking = bookingResult.rows[0];
     
+    // Idempotency check: If already confirmed, just return it
+    if (booking.status === 'CONFIRMED') {
+      console.log(`Booking ${bookingId} already confirmed. Skipping.`);
+      return { booking, idempotency: true };
+    }
+    
     if (booking.status !== 'PENDING') {
       throw new AppError('Booking is not in pending state', 400);
     }
