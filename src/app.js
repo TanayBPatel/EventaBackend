@@ -51,9 +51,9 @@ app.use(helmet());
 // );
 app.use(
   cors({
-    origin: "http://localhost:5050", // Match your frontend URL exactly
+    origin: config.frontend.url,
     credentials: true,
-    methods: ["GET", "POST"]
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
   })
 );
 
