@@ -208,13 +208,25 @@ export const completeMarketplacePurchase = async (listingId, buyerId, paymentId,
       `SELECT ml.*, t.id as ticket_id, t.user_id as seller_id, t.ticket_number, t.event_id, t.seat_id, t.booking_id
        FROM marketplace_listings ml
        JOIN tickets t ON ml.ticket_id = t.id
-       WHERE ml.id = $1 AND ml.status = 'ACTIVE' FOR UPDATE`,
+       WHERE ml.id = $1 FOR UPDATE`,
       [listingId]
     );
 
-    if (listingResult.rows.length === 0) return; // Idempotency
+    if (listingResult.rows.length === 0) return; 
 
     const listing = listingResult.rows[0];
+
+    // Idempotency: If already sold, skip
+    if (listing.status === 'SOLD') {
+      console.log(`Listing ${listingId} already processed (SOLD). Skipping.`);
+      return { idempotency: true };
+    }
+    
+    if (listing.status !== 'ACTIVE') {
+         // Could be CANCELLED or other status
+         console.warn(`Listing ${listingId} not active. Status: ${listing.status}`);
+         return; 
+    }
 
     // 2. Mark listing as SOLD
     await client.query("UPDATE marketplace_listings SET status = 'SOLD' WHERE id = $1", [listingId]);

@@ -18,6 +18,20 @@ export const auth = betterAuth({
       updatedAt: "updated_at",
       polarCustomerId: "polar_customer_id",
     },
+    additionalFields: {
+        role: {
+            type: "string",
+            defaultValue: "USER",
+        },
+        phone: {
+            type: "string",
+            required: false,
+        },
+        city: {
+            type: "string",
+            required: false,
+        },
+    }
   },
   databaseHooks: {
     user: {
