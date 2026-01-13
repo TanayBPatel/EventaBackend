@@ -3,12 +3,13 @@ import { AppError } from '../../middleware/errorHandler.js';
 import { polar } from "../../config/polar.js";
 import { subHours } from 'date-fns';
 import { adjustBalance, creditSeller } from '../wallet/service.js';
+import { scheduleListingNotification, scheduleMarketplacePurchase } from '../../queue/controller.js';
 
 export const listTicketForSale = async (userId, ticketId, price) => {
   return await transaction(async (client) => {
     // 1. Verify Ticket Ownership & Status
     const ticketResult = await client.query(
-      `SELECT t.*, e.start_date 
+      `SELECT t.*, e.start_date, e.title as event_title
        FROM tickets t
        JOIN events e ON t.event_id = e.id
        WHERE t.id = $1 AND t.user_id = $2 FOR UPDATE`,
@@ -52,6 +53,14 @@ export const listTicketForSale = async (userId, ticketId, price) => {
        RETURNING *`,
       [ticketId, userId, price]
     );
+    
+    // 4. Schedule listing notification
+    await scheduleListingNotification({
+      sellerId: userId,
+      eventTitle: ticket.event_title,
+      price,
+      listingId: listingResult.rows[0].id
+    });
 
     return listingResult.rows[0];
   });
@@ -205,11 +214,15 @@ export const completeMarketplacePurchase = async (listingId, buyerId, paymentId,
   const operation = async (client) => {
     // 1. Fetch listing and ticket details
     const listingResult = await client.query(
-      `SELECT ml.*, t.id as ticket_id, t.user_id as seller_id, t.ticket_number, t.event_id, t.seat_id, t.booking_id
+      `SELECT ml.*, t.id as ticket_id, t.user_id as seller_id, t.ticket_number, t.event_id, t.seat_id, t.booking_id,
+              e.title as event_title, us.email as seller_email, ub.email as buyer_email
        FROM marketplace_listings ml
        JOIN tickets t ON ml.ticket_id = t.id
+       JOIN events e ON t.event_id = e.id
+       JOIN users us ON t.user_id = us.id
+       JOIN users ub ON ub.id = $2
        WHERE ml.id = $1 FOR UPDATE`,
-      [listingId]
+      [listingId, buyerId]
     );
 
     if (listingResult.rows.length === 0) return; 
@@ -256,11 +269,22 @@ export const completeMarketplacePurchase = async (listingId, buyerId, paymentId,
       client,
       listing.seller_id,
       parseFloat(listing.price),
-      listing.id
+      listing.id,
+      listing.seller_email
     );
 
     // 6. Audit Log for the transfer
     console.log(`✅ Ticket ${listing.ticket_id} transferred. New Ticket ${newTicketResult.rows[0].id} issued to Buyer ${buyerId}. Seller credited ${payout}.`);
+    
+    // 7. Schedule purchase notifications
+    await scheduleMarketplacePurchase({
+      buyerId,
+      sellerId: listing.seller_id,
+      eventTitle: listing.event_title,
+      price: listing.price,
+      buyerEmail: listing.buyer_email,
+      sellerEmail: listing.seller_email
+    });
     
     return { 
       newTicketId: newTicketResult.rows[0].id, 

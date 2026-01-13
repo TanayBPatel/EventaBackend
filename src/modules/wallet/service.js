@@ -1,5 +1,6 @@
 import { pool, transaction } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
+import { scheduleWalletNotification } from '../../queue/controller.js';
 
 export const createWallet = async (userId, client = pool) => {
   const result = await client.query(
@@ -62,7 +63,7 @@ export const getWalletWithRecentTransactions = async (userId) => {
  * Credits the seller wallet after a sale, deducting platform fee.
  * MUST be called within a transaction client.
  */
-export const creditSeller = async (client, userId, amount, listingId) => {
+export const creditSeller = async (client, userId, amount, listingId, userEmail = null) => {
   const fee = amount * 0.10;
   const payout = amount - fee;
 
@@ -75,7 +76,9 @@ export const creditSeller = async (client, userId, amount, listingId) => {
     'SALE',
     listingId,
     'MARKETPLACE_LISTING',
-    { full_price: amount, fee: fee }
+    { full_price: amount, fee: fee },
+    'COMPLETED',
+    userEmail
   );
 
   // Record Platform Revenue
@@ -91,7 +94,7 @@ export const creditSeller = async (client, userId, amount, listingId) => {
  * Adjusts the wallet balance.
  * MUST be called within a transaction client (client).
  */
-export const adjustBalance = async (client, userId, amount, type, reason, referenceId, referenceType = null, metadata = {}, status = 'COMPLETED') => {
+export const adjustBalance = async (client, userId, amount, type, reason, referenceId, referenceType = null, metadata = {}, status = 'COMPLETED', userEmail = null) => {
   // 1. Lock the wallet row
   const walletResult = await client.query(
     'SELECT * FROM wallets WHERE user_id = $1 FOR UPDATE',
@@ -138,6 +141,17 @@ export const adjustBalance = async (client, userId, amount, type, reason, refere
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [wallet.id, adjustment, type, reason, referenceId, referenceType, metadata, status]
   );
+  
+  // 4. Schedule wallet notification if email is provided and status is COMPLETED
+  if (status === 'COMPLETED' && userEmail) {
+    await scheduleWalletNotification({
+      userId,
+      amount: adjustment,
+      type,
+      reason,
+      email: userEmail
+    });
+  }
 
   return { ...wallet, balance: newBalance };
 };

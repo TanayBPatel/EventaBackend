@@ -17,6 +17,9 @@
   <p id="loginStatus"></p>
   <hr />
   <div id="status">Socket: Disconnected</div>
+  <hr />
+  <h2>Notifications:</h2>
+  <div id="notifications"></div>
 
   <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
   <script>
@@ -25,6 +28,7 @@
     const loginForm = document.getElementById("loginForm");
     const loginStatus = document.getElementById("loginStatus");
     const socketStatus = document.getElementById("status");
+    const notificationsDiv = document.getElementById("notifications");
 
     loginForm.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -68,8 +72,17 @@
         console.log("Socket connected:", socket.id);
       });
 
-      socket.on("notification", () => {
-        console.log("Received notification from server");
+      socket.on("notification", (data) => {
+        console.log("Received notification from server:", data);
+        
+        const notifElement = document.createElement("div");
+        notifElement.innerHTML = `
+          <p><strong>${data.title}</strong></p>
+          <p>${data.message}</p>
+          <p><small>Type: ${data.type} | Time: ${new Date().toLocaleTimeString()}</small></p>
+          <hr />
+        `;
+        notificationsDiv.insertBefore(notifElement, notificationsDiv.firstChild);
       });
 
       socket.on("connect_error", (err) => {

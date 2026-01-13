@@ -1,5 +1,6 @@
 import { pool, transaction } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
+import { scheduleOrganizerNotification } from '../../queue/controller.js';
 
 export const validateQRCode = async (qrToken, eventId, scannerId) => {
   // Get ticket details by QR token
@@ -95,6 +96,21 @@ export const markTicketAsUsed = async (qrToken, eventId, scannerId) => {
     }
 
     const ticket = result.rows[0];
+    
+    // Notify organizer of ticket scan
+    const eventResult = await client.query(
+      'SELECT title, organizer_id FROM events WHERE id = $1',
+      [eventId]
+    );
+    
+    if (eventResult.rows.length > 0) {
+      await scheduleOrganizerNotification({
+        organizerId: eventResult.rows[0].organizer_id,
+        eventTitle: eventResult.rows[0].title,
+        type: 'TICKET_SCAN',
+        metadata: { ticketId: ticket.id, scannerId }
+      });
+    }
     
     // Log in audit
     await client.query(

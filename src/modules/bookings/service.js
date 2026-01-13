@@ -5,6 +5,7 @@ import { setSeatLock, getSeatLock, removeSeatLock } from '../../config/redis.js'
 import { config } from '../../config/env.js';
 import { nanoid } from 'nanoid';
 import { sendBookingConfirmation } from '../../utils/emailService.js';
+import { scheduleBookingCancellation, scheduleOrganizerNotification } from '../../queue/controller.js';
 
 export const reserveSeats = async (userId, eventId, seatIds) => {
   return await transaction(async (client) => {
@@ -201,6 +202,21 @@ export const confirmBooking = async (userId, bookingId, paymentId) => {
       totalAmount: booking.total_amount,
     });
     
+    // Notify organizer of new booking
+    const organizerResult = await client.query(
+      'SELECT organizer_id FROM events WHERE id = $1',
+      [booking.event_id]
+    );
+    
+    if (organizerResult.rows.length > 0) {
+      await scheduleOrganizerNotification({
+        organizerId: organizerResult.rows[0].organizer_id,
+        eventTitle: booking.event_title,
+        type: 'NEW_BOOKING',
+        metadata: { bookingId, seats: seatsResult.rows.length }
+      });
+    }
+    
     return {
       booking: bookingResult.rows[0],
       tickets,
@@ -272,7 +288,11 @@ export const getUserBookings = async (userId, filters) => {
 export const cancelBooking = async (bookingId, userId) => {
   return await transaction(async (client) => {
     const bookingResult = await client.query(
-      'SELECT * FROM bookings WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      `SELECT b.*, e.title as event_title, u.email 
+       FROM bookings b
+       JOIN events e ON b.event_id = e.id
+       JOIN users u ON b.user_id = u.id
+       WHERE b.id = $1 AND b.user_id = $2 FOR UPDATE`,
       [bookingId, userId]
     );
     
@@ -310,6 +330,15 @@ export const cancelBooking = async (bookingId, userId) => {
       'UPDATE bookings SET status = $1 WHERE id = $2',
       ['CANCELLED', bookingId]
     );
+    
+    // Schedule cancellation notification
+    await scheduleBookingCancellation({
+      userId,
+      bookingId,
+      eventTitle: booking.event_title,
+      refundAmount: booking.total_amount,
+      email: booking.email
+    });
   });
 };
 

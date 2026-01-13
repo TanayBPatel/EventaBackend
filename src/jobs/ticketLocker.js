@@ -3,6 +3,7 @@ import { generateQRCode } from '../utils/qrGenerator.js';
 import { createNotification } from '../modules/notifications/service.js';
 import { sendEventReminder } from '../utils/emailService.js';
 import { subHours } from 'date-fns';
+import { scheduleTicketLockNotification } from '../queue/controller.js';
 
 const lockTickets = async () => {
   try {
@@ -47,20 +48,13 @@ const lockTickets = async () => {
             [qr.dataURL, qr.token, ticket.id]
           );
           
-          // Create notification
-          await createNotification(
-            ticket.user_id,
-            'Event Reminder',
-            `Your event "${event.title}" is starting in 24 hours. Your ticket QR code is now available!`,
-            'EVENT_REMINDER',
-            { eventId: event.id, ticketId: ticket.id }
-          );
-          
-          // Send email
-          await sendEventReminder(ticket.email, {
-            title: event.title,
-            date: event.start_date,
-            venue: ticket.venue,
+          // Create notification via queue (replaces direct createNotification)
+          await scheduleTicketLockNotification({
+            userId: ticket.user_id,
+            ticketId: ticket.id,
+            eventTitle: event.title,
+            eventDate: event.start_date,
+            email: ticket.email
           });
           
           console.log(`Locked ticket ${ticket.id} for user ${ticket.user_name}`);

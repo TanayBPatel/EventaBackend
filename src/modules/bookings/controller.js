@@ -95,7 +95,8 @@ export const checkBookingStatus = async (req, res, next) => {
   try {
     const bookingId = req.params.id;
     // We don't restrict this to userId because redirect might happen before auth loads on frontend,
-    // or we can just fetch by ID. Ideally, we should check auth if possible.
+    // or we can just fetch by 
+    // ID. Ideally, we should check auth if possible.
     // For now, let's allow fetching status by ID but minimal info.
     
     // Using a service method that doesn't require user ID (system level check) or use existing if user authenticated
