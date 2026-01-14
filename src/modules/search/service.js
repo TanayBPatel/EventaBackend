@@ -1,15 +1,10 @@
-import { searchEvents as meiliSearchEvents } from '../../config/meilisearch.js';
 import { pool } from '../../config/database.js';
+import { searchEvents as meiliSearchEvents } from '../../utils/searchService.js';
 
 export const searchEvents = async (filters) => {
   const { query, city, category, limit, offset } = filters;
   
-  // Use PostgreSQL directly (skip MeiliSearch for now)
-  return await postgresSearch(filters);
-  
-  /* MeiliSearch disabled - uncomment to re-enable
   try {
-    // Use MeiliSearch for text search
     const searchFilters = {
       limit,
       offset,
@@ -30,10 +25,8 @@ export const searchEvents = async (filters) => {
   } catch (error) {
     console.error('MeiliSearch error, falling back to PostgreSQL:', error);
     
-    // Fallback to PostgreSQL full-text search
     return await postgresSearch(filters);
   }
-  */
 };
 
 // Fallback PostgreSQL search

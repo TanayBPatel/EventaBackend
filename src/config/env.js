@@ -26,7 +26,7 @@ export const config = {
   },
   
   meilisearch: {
-    host: process.env.MEILI_HOST || 'http://localhost:7700',
+    host: process.env.MEILI_URL || process.env.MEILI_HOST || 'http://localhost:7700',
     apiKey: process.env.MEILI_MASTER_KEY || '',
   },
   
