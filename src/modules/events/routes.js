@@ -8,6 +8,7 @@ const router = express.Router();
 
 // Public routes
 router.get('/', eventsController.getAllEvents);
+router.get('/search', eventsController.searchEvents);
 router.get('/:id', [param('id').isUUID(), validate], eventsController.getEventById);
 router.get('/:id/seats', [param('id').isUUID(), validate], eventsController.getEventSeats);
 

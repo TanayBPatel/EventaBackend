@@ -1,5 +1,6 @@
 import * as eventsService from './service.js';
 import { logAudit } from '../../utils/logger.js';
+import { searchEvents as searchEventsService } from '../search/service.js';
 
 export const createEvent = async (req, res, next) => {
   try {
@@ -38,6 +39,26 @@ export const getAllEvents = async (req, res, next) => {
     
     const result = await eventsService.getAllEvents(filters);
     
+    res.json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const searchEvents = async (req, res, next) => {
+  try {
+    const { q, city, category, limit = 20, offset = 0 } = req.query;
+    const filters = {
+      query: q,
+      city,
+      category,
+      limit: parseInt(limit),
+      offset: parseInt(offset),
+    };
+    const result = await searchEventsService(filters);
     res.json({
       success: true,
       data: result,

@@ -38,7 +38,7 @@ Edit `.env` with your credentials:
 - `DATABASE_URL`: Your Supabase PostgreSQL connection string
 - `REDIS_URL`: Your Redis connection URL
 - `JWT_SECRET`: A secure random string
-- `MEILI_HOST` & `MEILI_MASTER_KEY`: MeiliSearch credentials (optional)
+- `MEILI_URL` or `MEILI_HOST` and `MEILI_MASTER_KEY`: MeiliSearch credentials (optional but recommended)
 
 . **Run database migrations:**
 ```bash
@@ -78,6 +78,64 @@ npm run jobs:tickets
 # Notification sender (runs every hr)
 npm run jobs:notifications
 ```
+
+## 🔍 Search Engine Setup (MeiliSearch)
+
+This project uses **MeiliSearch** for fast, typo-tolerant event search with a PostgreSQL fallback.
+
+### 1. Run MeiliSearch
+
+On your machine or server, start a MeiliSearch instance and note:
+- The URL (e.g. `http://localhost:7700` or your hosted URL)
+- The master key
+
+Set the following variables in your `.env`:
+
+```env
+MEILI_URL=http://localhost:7700
+MEILI_MASTER_KEY=your_meili_master_key
+```
+
+### 2. Create the `events` Index (Windows CMD Example)
+
+Open **Command Prompt** and run (replace `<MEILI_URL>` and `<MASTER_KEY>`):
+
+```cmd
+curl -X POST "<MEILI_URL>/indexes" ^
+  -H "Content-Type: application/json" ^
+  -H "Authorization: Bearer <MASTER_KEY>" ^
+  --data "{\"uid\": \"events\", \"primaryKey\": \"id\"}"
+```
+
+### 3. Configure Searchable and Filterable Attributes
+
+Still in **Command Prompt**, configure searchable attributes:
+
+```cmd
+curl -X PUT "<MEILI_URL>/indexes/events/settings/searchable-attributes" ^
+  -H "Authorization: Bearer <MASTER_KEY>" ^
+  --data "[\"title\", \"description\", \"venue\", \"city\", \"category\"]"
+```
+
+And filterable attributes:
+
+```cmd
+curl -X PUT "<MEILI_URL>/indexes/events/settings/filterable-attributes" ^
+  -H "Authorization: Bearer <MASTER_KEY>" ^
+  --data "[\"city\", \"category\", \"status\"]"
+```
+
+> Note: Do **not** hardcode secrets in source control. Always use environment variables for sensitive keys.
+
+### 4. Sync Existing Events into MeiliSearch
+
+After your database is seeded, run the sync script:
+
+```bash
+node src/scripts/syncEventsToSearch.js
+```
+
+This will read all events from PostgreSQL and index them into MeiliSearch.
 
 ##  API Documentation
 

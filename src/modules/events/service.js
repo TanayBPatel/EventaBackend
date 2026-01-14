@@ -1,6 +1,7 @@
 import { pool, transaction } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
-import { indexEvent, deleteEventFromIndex } from '../../config/meilisearch.js';
+import { deleteEventFromIndex } from '../../config/meilisearch.js';
+import { addEventToIndex } from '../../utils/searchService.js';
 
 export const createEvent = async (eventData) => {
   const {
@@ -86,12 +87,19 @@ export const createEvent = async (eventData) => {
     
     const event = eventResult.rows[0];
     
-    // Create seat categories and seats
+    try {
+      await addEventToIndex(event);
+    } catch (error) {
+      console.warn('MeiliSearch index error for event creation', error);
+    }
+    
+    const createdEvent = event;
+    
     for (const category of seatCategories) {
       const categoryResult = await client.query(
         `INSERT INTO seat_categories (event_id, name, price, total_seats, available_seats)
          VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [event.id, category.name, category.price, category.quantity || category.totalSeats, category.quantity || category.totalSeats]
+        [createdEvent.id, category.name, category.price, category.quantity || category.totalSeats, category.quantity || category.totalSeats]
       );
       
       const categoryId = categoryResult.rows[0].id;
@@ -104,12 +112,12 @@ export const createEvent = async (eventData) => {
         await client.query(
           `INSERT INTO seats (event_id, seat_category_id, seat_number, row, section, status)
            VALUES ($1, $2, $3, $4, $5, $6)`,
-          [event.id, categoryId, seatNumber, row.toString(), category.name, 'AVAILABLE']
+          [createdEvent.id, categoryId, seatNumber, row.toString(), category.name, 'AVAILABLE']
         );
       }
     }
     
-    return event;
+    return createdEvent;
   });
 };
 
