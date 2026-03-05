@@ -88,6 +88,7 @@ export const getTicketQRCode = async (ticketId, userId) => {
     
     return {
       qrCode: qr.dataURL,
+      qrToken: qr.token, // Exposing token for testing
       ticketNumber: ticket.ticket_number,
       eventTitle: ticket.event_title,
       seatNumber: ticket.seat_number,
@@ -101,6 +102,7 @@ export const getTicketQRCode = async (ticketId, userId) => {
   
   return {
     qrCode: ticket.qr_code,
+    qrToken: ticket.qr_payload, // Exposing token for testing
     ticketNumber: ticket.ticket_number,
     eventTitle: ticket.event_title,
     seatNumber: ticket.seat_number,

@@ -359,7 +359,11 @@ export const updateEvent = async (eventId, userId, userRole, updates) => {
   
   // Update search index
   if (result.rows[0].status === 'PUBLISHED') {
-    await indexEvent(result.rows[0]);
+    try {
+      await addEventToIndex(result.rows[0]);
+    } catch (e) {
+      console.warn('Index update failed', e);
+    }
   }
   
   return result.rows[0];
