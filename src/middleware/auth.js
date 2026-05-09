@@ -7,6 +7,8 @@ export const authenticate = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Log in required' });
     }
     req.user = { ...session.user, id: session.user.id };
+    // populate sessionId for telemetry
+    req.sessionId = session.id || session.sessionId || null;
     next();
   } catch (error) {
     res.status(500).json({ success: false, message: 'Auth error' });
@@ -22,6 +24,9 @@ export const authorize = (...roles) => (req, res, next) => {
 
 export const optionalAuth = async (req, res, next) => {
   const session = await auth.api.getSession({ headers: req.headers });
-  if (session) req.user = { ...session.user, id: session.user.id };
+  if (session) {
+    req.user = { ...session.user, id: session.user.id };
+    req.sessionId = session.id || session.sessionId || null;
+  }
   next();
 };

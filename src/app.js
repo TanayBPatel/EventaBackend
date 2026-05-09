@@ -9,6 +9,9 @@ import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { initializeSearchIndex } from './config/meilisearch.js';
 import { auth } from "./config/auth.js";
 import { toNodeHandler } from "better-auth/node";
+import { optionalAuth } from './middleware/auth.js';
+import telemetryLogger from './middleware/telemetryLogger.js';
+import interactionTracker from './middleware/interactionTracker.js';
 
 // Import routes
 import authRoutes from './modules/auth/routes.js';
@@ -99,14 +102,15 @@ app.get('/api/ping', (req, res) => {
 });
 
 // API Routes
-app.use('/api/events', eventsRoutes);
+// Mount instrumented routes with optional auth + telemetry/interaction tracking
+app.use('/api/events', optionalAuth, telemetryLogger, eventsRoutes);
 app.use('/api/bookings', bookingsRoutes);
 app.use('/api/tickets', ticketsRoutes);
 app.use('/api/marketplace', marketplaceRoutes);
 app.use('/api/wallet', walletRoutes);
 app.use('/api/scan', scanRoutes);
-app.use('/api/search', searchRoutes);
-app.use('/api/home', homeRoutes);
+app.use('/api/search', optionalAuth, telemetryLogger, interactionTracker, searchRoutes);
+app.use('/api/home', optionalAuth, telemetryLogger, interactionTracker, homeRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use("/send", sendTestEmail);
 
