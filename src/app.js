@@ -24,6 +24,7 @@ import homeRoutes from './modules/home/routes.js';
 import notificationsRoutes from './modules/notifications/routes.js';
 import marketplaceRoutes from './modules/marketplace/routes.js';
 import walletRoutes from './modules/wallet/routes.js';
+import researchRoutes from './modules/admin/researchRoutes.js';
 import { sendTestEmail } from './email/controller.js';
 
 import { setupBullBoard } from "./queue/ui/bullboard.js";
@@ -113,6 +114,7 @@ app.use('/api/scan', scanRoutes);
 app.use('/api/search', optionalAuth, telemetryLogger, interactionTracker, searchRoutes);
 app.use('/api/home', optionalAuth, telemetryLogger, interactionTracker, homeRoutes);
 app.use('/api/notifications', notificationsRoutes);
+app.use('/api/admin/research', researchRoutes);
 app.use("/send", sendTestEmail);
 
 // Cities and Categories (simple routes)

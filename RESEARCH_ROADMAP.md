@@ -1227,8 +1227,8 @@ node scripts/testOfflineQR.js --network-outage-duration 20m --event-count 10
 | Socket.IO setup | 2 | ✅ Done | socket/socketServer.js | - |
 | **Telemetry table** | 2 | ✅ Done | DB migration | NEW |
 | **Research data seed** | 2 | ✅ Done | scripts/seedResearchData.js | NEW |
-| **Graph construction** | 2 | ❌ TODO | utils/botDetectionEngine.js | NEW |
-| **Intent Score formula** | 2 | ❌ TODO | utils/botDetectionEngine.js | NEW |
+| **Graph construction** | 2 | ✅ Done | utils/botDetectionEngine.js | NEW |
+| **Intent Score formula** | 2 | ✅ Done | utils/botDetectionEngine.js | NEW |
 | **Bot flagging** | 2 | ❌ TODO | jobs/botDetectionWorker.js | NEW |
 | Server-side QR gen | 3 | ✅ Done | utils/qrGenerator.js | - |
 | Online QR validation | 3 | ✅ Done | modules/scan/service.js | - |
