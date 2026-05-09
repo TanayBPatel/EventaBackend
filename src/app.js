@@ -42,6 +42,12 @@ setupBullBoard(app);
 const httpServer = createServer(app);
 socketInit(httpServer);
 
+const allowedOrigins = new Set([
+  config.frontend.url,
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+]);
+
 
 // Security middleware
 app.use(helmet());
@@ -56,7 +62,14 @@ app.use(helmet());
 // );
 app.use(
   cors({
-    origin: config.frontend.url,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.has(origin)) {
+        callback(null, true);
+        return;
+      }
+
+      callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
   })
