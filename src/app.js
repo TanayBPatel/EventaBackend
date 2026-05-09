@@ -31,6 +31,7 @@ import { setupBullBoard } from "./queue/ui/bullboard.js";
 import {socketInit} from './socket/socketServer.js'
 // Background jobs
 import './jobs/seatReleaser.js';
+import './jobs/telemetryWorker.js';
 
 import { createServer } from "http";
 import { Server } from "socket.io";

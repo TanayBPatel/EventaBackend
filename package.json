@@ -9,6 +9,7 @@
     "dev": "nodemon src/server.js",
     "migrate": "node src/database/migrate.js",
     "seed": "node src/database/seed.js",
+    "seed:research": "node src/scripts/seedResearchData.js",
     "jobs:seats": "node src/jobs/seatReleaser.js",
     "jobs:tickets": "node src/jobs/ticketLocker.js",
     "jobs:notifications": "node src/jobs/notificationSender.js"

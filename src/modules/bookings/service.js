@@ -6,11 +6,17 @@ import { config } from '../../config/env.js';
 import { nanoid } from 'nanoid';
 import { sendBookingConfirmation } from '../../utils/emailService.js';
 import { scheduleBookingCancellation, scheduleOrganizerNotification } from '../../queue/controller.js';
+import { incrementActiveConnections, decrementActiveConnections, decideAdaptiveLockStrategy } from './adaptiveController.js';
 
 export const reserveSeats = async (userId, eventId, seatIds) => {
-  return await transaction(async (client) => {
-    // Fail fast if any DB statement blocks too long (e.g., lock contention)
-    await client.query('SET LOCAL statement_timeout TO 3000');
+  // Increment active booking connections and decide adaptive lock strategy
+  await incrementActiveConnections();
+  const { strategy: lockStrategy, activeConnections } = await decideAdaptiveLockStrategy();
+
+  try {
+    return await transaction(async (client) => {
+      // Fail fast if any DB statement blocks too long (e.g., lock contention)
+      await client.query('SET LOCAL statement_timeout TO 3000');
     // Check event exists and is bookable
     const eventResult = await client.query(
       'SELECT id, title, start_date, status FROM events WHERE id = $1',
@@ -86,14 +92,14 @@ export const reserveSeats = async (userId, eventId, seatIds) => {
     
     const totalAmount = seatsResult.rows.reduce((sum, seat) => sum + parseFloat(seat.price), 0);
     
-    // Create booking
+    // Create booking with adaptive lock strategy metadata
     const bookingExpiresAt = new Date(Date.now() + config.booking.hardLockTimeout * 1000);
     
     const bookingResult = await client.query(
-      `INSERT INTO bookings (user_id, event_id, total_amount, status, booking_expires_at)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO bookings (user_id, event_id, total_amount, status, booking_expires_at, lock_strategy, active_connections_at_booking_time, lock_switch_reason)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING *`,
-      [userId, eventId, totalAmount, 'PENDING', bookingExpiresAt]
+      [userId, eventId, totalAmount, 'PENDING', bookingExpiresAt, lockStrategy, activeConnections, 'Adaptive threshold decision']
     );
     
     const booking = bookingResult.rows[0];
@@ -110,8 +116,14 @@ export const reserveSeats = async (userId, eventId, seatIds) => {
       ...booking,
       seats: seatsResult.rows,
       expiresIn: config.booking.hardLockTimeout,
+      lockStrategy,
+      activeConnections,
     };
-  });
+    });
+  } finally {
+    // Decrement active connections when reservation completes (success or failure)
+    await decrementActiveConnections();
+  }
 };
 
 export const confirmBooking = async (userId, bookingId, paymentId) => {

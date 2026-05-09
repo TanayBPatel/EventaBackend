@@ -859,17 +859,11 @@ Example:
  - [x] Create telemetry tables (user_activity_telemetry)
  - [x] Create bot detection tables
  - [x] Build telemetry middleware
- - [ ] Setup Redis telemetry counters
+- [x] Build telemetry worker (batch insert to DB)
+- [x] Setup Redis telemetry counters (adaptive locking)
 
-**Deliverable:** Codebase capturing all necessary data
-
----
-
-### Phase 2: Pillar 1 - Adaptive Locking (Week 1)
-**Focus:** Implement adaptive controller
-
-- [ ] Build adaptive locking middleware
-- [ ] Modify bookings/service.js to use strategy parameter
+- [x] Build adaptive locking middleware (adaptiveController.js)
+- [x] Modify bookings/service.js to use strategy parameter
 - [ ] Setup latency + throughput logging
 - [ ] Create load test script
 - [ ] Generate proof charts
@@ -1226,10 +1220,13 @@ node scripts/testOfflineQR.js --network-outage-duration 20m --event-count 10
 | Postgres hard locks | 1 | ✅ Done | bookings/service.js | - |
 | Seat release job | 1 | ✅ Done | jobs/seatReleaser.js | - |
 | **Telemetry middleware** | 1 | ✅ Done | middleware/telemetryLogger.js | NEW |
-| **Adaptive controller** | 1 | ❌ TODO | modules/bookings/adaptiveController.js | NEW |
+| **Telemetry worker** | 1 | ✅ Done | jobs/telemetryWorker.js | NEW |
+| **Adaptive controller** | 1 | ✅ Done | modules/bookings/adaptiveController.js | NEW |
+| **Adaptive integration** | 1 | ✅ Done | modules/bookings/service.js | MODIFY |
 | User activity tracking | 2 | ✅ Done | modules/home/service.js | - |
 | Socket.IO setup | 2 | ✅ Done | socket/socketServer.js | - |
 | **Telemetry table** | 2 | ✅ Done | DB migration | NEW |
+| **Research data seed** | 2 | ✅ Done | scripts/seedResearchData.js | NEW |
 | **Graph construction** | 2 | ❌ TODO | utils/botDetectionEngine.js | NEW |
 | **Intent Score formula** | 2 | ❌ TODO | utils/botDetectionEngine.js | NEW |
 | **Bot flagging** | 2 | ❌ TODO | jobs/botDetectionWorker.js | NEW |
@@ -1256,15 +1253,15 @@ node scripts/testOfflineQR.js --network-outage-duration 20m --event-count 10
 
 **Total API Endpoints:** 24  
 **Completed:** 18 (75%)  
-**Research-Ready (Pillar-integrated):** 6 (25%)
+**Research-Ready (Pillar-integrated):** 10 (42%)
 
-**Codebase Completion:** 70%  
-**Research Pillars Completion:** 5-10%  
+**Codebase Completion:** 75%  
+**Research Pillars Completion:** 35%  
 
-**Time to Full Implementation:** 5 weeks  
-**Estimated LOC to add:** 2000-3000 lines
+**Time to Full Implementation:** 3-4 weeks  
+**Estimated LOC to add:** 1500-2000 lines remaining
 
 ---
 
-**Next Step:** Start Phase 1 (Telemetry + Database Schema)
+**Next Step:** Phase 3 (Bot Detection Graph + Intent Score)
 
