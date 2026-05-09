@@ -84,6 +84,20 @@ async function fetchAPI(endpoint, method = 'GET', body = null, userKey = null) {
     }
 }
 
+function pickData(res, path) {
+    return path.split('.').reduce((value, key) => (value && value[key] !== undefined ? value[key] : undefined), res?.data);
+}
+
+function getResponseError(res) {
+    if (!res) return 'No response';
+    if (res.error) return res.error;
+    return JSON.stringify(res.data);
+}
+
+function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function startServer() {
     log(`Starting server on port ${PORT}...`, COLORS.cyan);
     
@@ -171,8 +185,9 @@ async function runScenario() {
             category: "Music Concert", // Must exist in seeds
             venue: "Digital Stadium",
             city: "Mumbai",      // Must exist in seeds
-            startDate: new Date(Date.now() + 3600000 * 24).toISOString(), // Tomorrow
-            endDate: new Date(Date.now() + 3600000 * 26).toISOString(),
+            // Keep the event inside the 24h QR window so the demo stays stable.
+            startDate: new Date(Date.now() + 3600000 * 23).toISOString(),
+            endDate: new Date(Date.now() + 3600000 * 25).toISOString(),
             totalSeats: 20,
             seatCategories: [
                 { name: "Gold", price: 1000, totalSeats: 10, availableSeats: 10 },
@@ -182,26 +197,27 @@ async function runScenario() {
 
         // Pass 'organizer' key to use its cookies
         let res = await fetchAPI('/events', 'POST', eventData, 'organizer');
-        if (!res.success) throw new Error(`Event creation failed: ${JSON.stringify(res.data)}`);
+        if (!res.success) throw new Error(`Event creation failed: ${getResponseError(res)}`);
         
-        const event = res.data.data.event;
+        const event = pickData(res, 'data.event');
+        if (!event?.id) throw new Error(`Event creation response missing event payload: ${JSON.stringify(res.data)}`);
         log(`✓ Event Created: "${event.title}" (ID: ${event.id})`, COLORS.green);
 
         // --- PUBLISH EVENT ---
         log(`\n📢 Publishing Event...`, COLORS.blue);
         res = await fetchAPI(`/events/${event.id}`, 'PUT', { status: 'PUBLISHED' }, 'organizer');
-        if (!res.success) throw new Error(`Event publishing failed: ${JSON.stringify(res.data)}`);
+        if (!res.success) throw new Error(`Event publishing failed: ${getResponseError(res)}`);
         log(`✓ Event Published`, COLORS.green);
 
         // --- SEARCH TEST (MEILISEARCH) ---
         log(`\n🔍 Testing MeiliSearch & Redis Caching...`, COLORS.blue);
         // Wait a moment for async indexing
-        await new Promise(r => setTimeout(r, 2000));
+        await sleep(2000);
         
         // Search for the event
         res = await fetchAPI(`/search/events?q=${encodeURIComponent(event.title)}`, 'GET');
         // MeiliSearch returns { data: { events: [...] } }
-        if (res.success && res.data.data.events && res.data.data.events.length > 0) {
+        if (res.success && res.data?.data?.events && res.data.data.events.length > 0) {
             log(`✓ MeiliSearch returned result for "${event.title}"`, COLORS.green);
         } else {
              log(`⚠️ MeiliSearch did not return the event immediately (might be indexing delay): ${JSON.stringify(res.data)}`, COLORS.yellow);
@@ -210,15 +226,16 @@ async function runScenario() {
         // --- FETCH SEATS ---
         log(`\n🪑 Fetching Seats...`, COLORS.blue);
         res = await fetchAPI(`/events/${event.id}/seats`, 'GET', null, 'user1');
-        /** @type {Array} */
-        const seats = res.data.data.seats || res.data.data;
+        if (!res.success) throw new Error(`Seat fetch failed: ${getResponseError(res)}`);
+        const seats = res.data?.data?.seats || res.data?.data;
+        if (!Array.isArray(seats)) throw new Error(`Unexpected seats payload: ${JSON.stringify(res.data)}`);
         const availableSeats = seats.filter(s => s.status === 'AVAILABLE');
         
-        if (availableSeats.length < 2) throw new Error("Not enough seats available");
+        if (availableSeats.length < 1) throw new Error("Not enough seats available");
         
         const seat1 = availableSeats[0];
-        const seat2 = availableSeats[1];
-        log(`✓ Found seats: ${seat1.seat_number}, ${seat2.seat_number}`, COLORS.green);
+        const seat2 = availableSeats[1] || null;
+        log(`✓ Found seat: ${seat1.seat_number}${seat2 ? `, ${seat2.seat_number}` : ''}`, COLORS.green);
 
         // --- RACE CONDITION TEST ---
         log(`\n🏎️ Testing Race Condition (Locking)...`, COLORS.blue);
@@ -244,7 +261,6 @@ async function runScenario() {
         }
 
         let winner, loser, winnerKey;
-        // ... (rest is unchanged) ...
         // Determine who won
         if (r1.success && !r2.success) {
             winner = 'User 1'; loser = 'User 2'; winnerKey = 'user1';
@@ -253,6 +269,9 @@ async function runScenario() {
         } else if (r1.success && r2.success) {
             // This is a FAILURE of the locking mechanism
             log(`✗ CRITICAL FAILURE: Both users booked the same seat!`, COLORS.red);
+            winner = 'User 1';
+            winnerKey = 'user1';
+            loser = 'User 2';
         } else {
              // Both failed?
              log(`✗ Both requests failed: ${JSON.stringify(r1.data)} / ${JSON.stringify(r2.data)}`, COLORS.red);
@@ -293,7 +312,7 @@ async function runScenario() {
                 // --- TICKET GENERATION & LOCKING ---
                 log(`\n🎫 Fetching Tickets & QR...`, COLORS.blue);
                 res = await fetchAPI('/tickets', 'GET', null, winnerKey);
-                const myTickets = res.data.data.tickets;
+                const myTickets = res.data?.data?.tickets || [];
                 const targetTicket = myTickets.find(t => t.event_title === event.title);
         
                 if (targetTicket) {
@@ -307,7 +326,34 @@ async function runScenario() {
                          log(`✓ Correctly Refused QR (Event is > 24h away): ${res.data.message}`, COLORS.green);
                      } else if (res.success) {
                          log(`✓ QR Generated (Event is near enough)`, COLORS.green);
-                         qrToken = res.data.data.qrToken;
+                         qrToken = res.data?.data?.qr?.qrToken;
+                      } else {
+                         log(`✗ Failed to get QR: ${JSON.stringify(res.data)}`, COLORS.red);
+                     }
+
+                     if (qrToken) {
+                         log(`\n📱 Scanning QR (Organizer)...`, COLORS.blue);
+
+                         res = await fetchAPI('/scan/validate', 'POST', { qrToken, eventId: event.id }, 'organizer');
+                         if (res.success && res.data?.data?.valid) {
+                             log(`✓ Ticket Validated`, COLORS.green);
+                         } else {
+                             log(`✗ Validation Failed: ${JSON.stringify(res.data)}`, COLORS.red);
+                         }
+
+                         log(`   Marking ticket as USED...`, COLORS.cyan);
+                         res = await fetchAPI('/scan/mark-used', 'POST', { qrToken, eventId: event.id }, 'organizer');
+                         if (!res.success) {
+                             log(`✗ Mark-used failed: ${JSON.stringify(res.data)}`, COLORS.red);
+                         }
+
+                         log(`   Attempting Re-scan (should fail)...`, COLORS.cyan);
+                         res = await fetchAPI('/scan/validate', 'POST', { qrToken, eventId: event.id }, 'organizer');
+                         if (!res.success || !res.data?.data?.valid) {
+                              log(`✓ Re-scan blocked correctly (Ticket is used or invalid)`, COLORS.green);
+                         } else {
+                              log(`✗ Re-scan allowed (Security Flaw)!`, COLORS.red);
+                         }
                      }
                 }
             }
@@ -315,66 +361,8 @@ async function runScenario() {
              log(`⚠️ Skipping Payment/Ticket verification as there was no winner.`, COLORS.yellow);
         }
 
-        // --- IMMEDIATE EVENT FOR SCANNING ---
-        log(`\n⚡ Creating Immediate Event for Scan Test...`, COLORS.blue);
-        const immEventData = {
-            ...eventData,
-            title: `Immediate Event ${Date.now()}`,
-            startDate: new Date(Date.now() + 15 * 60 * 1000).toISOString(), // 15 minutes from now
-            endDate: new Date(Date.now() + 90 * 60 * 1000).toISOString()
-        };
-        res = await fetchAPI('/events', 'POST', immEventData, 'organizer');
-        const immEvent = res.data.data.event;
-
-        // Publish Immediate Event
-        await fetchAPI(`/events/${immEvent.id}`, 'PUT', { status: 'PUBLISHED' }, 'organizer');
-        log(`✓ Immediate Event Published`, COLORS.green);
-        
-        // Book seat
-        res = await fetchAPI(`/events/${immEvent.id}/seats`, 'GET', null, 'user1');
-        const seatImm = (res.data.data.seats || res.data.data).find(s => s.status === 'AVAILABLE');
-        
-        // Reserve & Confirm
-        res = await fetchAPI('/bookings/reserve', 'POST', { eventId: immEvent.id, seatIds: [seatImm.id] }, 'user1');
-        const immBookingId = res.data.data.booking.id;
-        await fetchAPI('/bookings/confirm', 'POST', { bookingId: immBookingId, paymentId: 'pay_imm' }, 'user1');
-        
-        // Get Ticket
-        res = await fetchAPI('/tickets', 'GET', null, 'user1');
-        const immTicket = res.data.data.tickets.find(t => t.event_title === immEvent.title);
-        
-        // Get QR
-        res = await fetchAPI(`/tickets/${immTicket.id}/qr`, 'GET', null, 'user1');
-        if (res.success) {
-            log(`✓ QR Generated for immediate event`, COLORS.green);
-            const qrToken = res.data.data.qrToken;
-
-            // Scan
-            log(`\n📱 Scanning QR (Organizer)...`, COLORS.blue);
-            
-            // 1. Validate
-            res = await fetchAPI('/scan/validate', 'POST', { qrToken, eventId: immEvent.id }, 'organizer');
-            if (res.success && res.data.data.valid) {
-                log(`✓ Ticket Validated`, COLORS.green);
-            } else {
-                log(`✗ Validation Failed: ${JSON.stringify(res.data)}`, COLORS.red);
-            }
-
-            // 2. Mark Used
-            log(`   Marking ticket as USED...`, COLORS.cyan);
-            res = await fetchAPI('/scan/mark-used', 'POST', { qrToken, eventId: immEvent.id }, 'organizer');
-            
-            // 3. Re-scan (Defend Replay Attack)
-            log(`   Attempting Re-scan (should fail)...`, COLORS.cyan);
-            res = await fetchAPI('/scan/validate', 'POST', { qrToken, eventId: immEvent.id }, 'organizer');
-            if (!res.success || !res.data.data.valid) {
-                 log(`✓ Re-scan blocked correctly (Ticket is used or invalid)`, COLORS.green);
-            } else {
-                 log(`✗ Re-scan allowed (Security Flaw)!`, COLORS.red);
-            }
-
-        } else {
-            log(`✗ Failed to get QR for immediate event: ${res.data.message}`, COLORS.red);
+        if (seat2) {
+            log(`\n↪ Transfer demo skipped: this backend build does not expose a transfers route.`, COLORS.yellow);
         }
 
     } catch (e) {
