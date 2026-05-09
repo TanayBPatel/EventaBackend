@@ -11,6 +11,7 @@
     "seed": "node src/database/seed.js",
     "seed:research": "node src/scripts/seedResearchData.js",
     "verify:bot-detection": "node src/scripts/verifyBotDetection.js",
+    "demo:final": "node src/scripts/generateFinalDemo.js",
     "jobs:seats": "node src/jobs/seatReleaser.js",
     "jobs:tickets": "node src/jobs/ticketLocker.js",
     "jobs:notifications": "node src/jobs/notificationSender.js"

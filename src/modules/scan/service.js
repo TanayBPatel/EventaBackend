@@ -1,6 +1,33 @@
 import { pool, transaction } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { scheduleOrganizerNotification } from '../../queue/controller.js';
+import { verifyTOTP } from '../../utils/totpGenerator.js';
+
+export const validateOffline = (sharedSecretSeed, providedTotp, timestampMs = Date.now()) => {
+  if (!sharedSecretSeed || !providedTotp) {
+    return {
+      valid: false,
+      reason: 'MISSING_INPUT',
+      message: 'sharedSecretSeed and providedTotp are required',
+    };
+  }
+
+  const verification = verifyTOTP(sharedSecretSeed, String(providedTotp), timestampMs);
+  if (!verification.valid) {
+    return {
+      valid: false,
+      reason: 'INVALID_TOTP',
+      message: 'Provided TOTP is invalid for current/previous window',
+    };
+  }
+
+  return {
+    valid: true,
+    mode: 'OFFLINE',
+    windowOffset: verification.windowOffset,
+    message: verification.windowOffset === 0 ? 'TOTP valid in current window' : 'TOTP valid in previous window',
+  };
+};
 
 export const validateQRCode = async (qrToken, eventId, scannerId) => {
   // Get ticket details by QR token

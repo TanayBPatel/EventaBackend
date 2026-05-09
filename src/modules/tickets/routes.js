@@ -25,6 +25,14 @@ router.get(
   ticketsController.getTicketQR
 );
 
+// Get time-sliced QR TOTP
+router.get(
+  '/:id/qr-time-sliced',
+  authenticate,
+  [param('id').isUUID(), validate],
+  ticketsController.getTicketTimeSlicedQR
+);
+
 // Download ticket (mock)
 router.get(
   '/:id/download',

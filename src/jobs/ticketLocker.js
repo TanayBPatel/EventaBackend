@@ -1,5 +1,6 @@
 import { pool } from '../config/database.js';
 import { generateQRCode } from '../utils/qrGenerator.js';
+import { generateSharedSecretSeed } from '../utils/totpGenerator.js';
 import { createNotification } from '../modules/notifications/service.js';
 import { sendEventReminder } from '../utils/emailService.js';
 import { subHours } from 'date-fns';
@@ -39,13 +40,14 @@ const lockTickets = async () => {
         try {
           // Generate QR code
           const qr = await generateQRCode();
+          const sharedSecretSeed = generateSharedSecretSeed();
           
           // Lock ticket and store QR
           await pool.query(
             `UPDATE tickets 
-             SET is_locked = true, locked_at = NOW(), qr_code = $1, qr_payload = $2, status = 'LOCKED'
-             WHERE id = $3`,
-            [qr.dataURL, qr.token, ticket.id]
+             SET is_locked = true, locked_at = NOW(), qr_code = $1, qr_payload = $2, shared_secret_seed = $3, status = 'LOCKED'
+             WHERE id = $4`,
+            [qr.dataURL, qr.token, sharedSecretSeed, ticket.id]
           );
           
           // Create notification via queue (replaces direct createNotification)

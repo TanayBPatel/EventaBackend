@@ -3,6 +3,8 @@ import * as searchService from './service.js';
 export const searchEvents = async (req, res, next) => {
   try {
     const { q = '', city, category, limit = 20, offset = 0 } = req.query;
+    const userId = req.user?.id || null;
+    const sessionId = req.sessionId || null;
     
     const results = await searchService.searchEvents({
       query: q,
@@ -10,6 +12,9 @@ export const searchEvents = async (req, res, next) => {
       category,
       limit: parseInt(limit),
       offset: parseInt(offset),
+    }, {
+      userId,
+      sessionId,
     });
     
     res.json({
