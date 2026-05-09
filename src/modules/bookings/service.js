@@ -96,14 +96,14 @@ export const reserveSeats = async (userId, eventId, seatIds) => {
     const bookingExpiresAt = new Date(Date.now() + config.booking.hardLockTimeout * 1000);
     
     const bookingResult = await client.query(
-      `INSERT INTO bookings (user_id, event_id, total_amount, status, booking_expires_at, lock_strategy, active_connections_at_booking_time, lock_switch_reason)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `INSERT INTO bookings (user_id, event_id, total_amount, status, booking_expires_at, lock_strategy, active_connections_at_booking_time, lock_switch_reason, payment_url)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING *`,
-      [userId, eventId, totalAmount, 'PENDING', bookingExpiresAt, lockStrategy, activeConnections, 'Adaptive threshold decision']
+      [userId, eventId, totalAmount, 'PENDING', bookingExpiresAt, lockStrategy, activeConnections, 'Adaptive threshold decision', null]
     );
     
     const booking = bookingResult.rows[0];
-    
+
     // Link seats to booking
     for (const seat of seatsResult.rows) {
       await client.query(
@@ -111,9 +111,24 @@ export const reserveSeats = async (userId, eventId, seatIds) => {
         [booking.id, seat.id, seat.price]
       );
     }
+
+    // 2. NEW: Generate the Polar Payment Link
+    const paymentUrl = await initiatePayment(
+      booking.id, 
+      userId,
+      null, // Email handled inside initiatePayment
+      booking.total_amount
+    );
+
+    // Update booking with payment URL
+    await client.query(
+      'UPDATE bookings SET payment_url = $1 WHERE id = $2',
+      [paymentUrl, booking.id]
+    );
     
     return {
       ...booking,
+      paymentUrl,
       seats: seatsResult.rows,
       expiresIn: config.booking.hardLockTimeout,
       lockStrategy,

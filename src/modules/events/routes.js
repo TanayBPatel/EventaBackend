@@ -27,6 +27,7 @@ router.post(
     body('endDate').isISO8601(),
     body('totalSeats').isInt({ min: 1 }),
     body('seatCategories').isArray({ min: 1 }),
+    body('status').optional().isIn(['DRAFT', 'PUBLISHED', 'CANCELLED', 'COMPLETED']),
     validate,
   ],
   eventsController.createEvent
@@ -45,6 +46,7 @@ router.put(
     body('category').optional().trim().notEmpty(),
     body('startDate').optional().isISO8601(),
     body('endDate').optional().isISO8601(),
+    body('status').optional().isIn(['DRAFT', 'PUBLISHED', 'CANCELLED', 'COMPLETED']),
     validate,
   ],
   eventsController.updateEvent
@@ -63,6 +65,13 @@ router.get(
   authenticate,
   authorize('ORGANIZER', 'ADMIN'),
   eventsController.getMyEvents
+);
+
+router.get(
+  '/my/stats',
+  authenticate,
+  authorize('ORGANIZER', 'ADMIN'),
+  eventsController.getOrganizerStats
 );
 
 export default router;

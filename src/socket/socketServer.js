@@ -1,39 +1,45 @@
 import { Server } from "socket.io";
-import authnigga from './middleware.js'
+import authnigga from './middleware.js';
+import Redis from 'ioredis';
+import { config } from '../config/env.js';
 
-
-import { redis } from "../queue/redisSetup.js";
 export let io;
 
 export const socketInit = (server) => {
   io = new Server(server, {
     cors: { 
-        origin: "http://localhost:5050",
-        credentials: true  
-      }
+      origin: config.frontend.url,
+      credentials: true  
+    }
   });
-  io.use(authnigga)
-  io.on("connection",(socket)=>{
-    console.log("Client connected");
 
+  io.use(authnigga);
+
+  const subscriber = new Redis(config.redis.url, {
+    maxRetriesPerRequest: null
+  });
+
+  subscriber.subscribe("socket:notification");
+  subscriber.on("message", (channel, message) => {
+    if (channel === "socket:notification") {
+      try {
+        const data = JSON.parse(message);
+        console.log(`[DEBUG] Socket emitting notification to user:${data.userId}`);
+        io.to(`user:${data.userId}`).emit("notification", data);
+      } catch (err) {
+        console.error("Redis message parse error:", err);
+      }
+    }
+  });
+
+  io.on("connection", (socket) => {
     const userId = socket.user.id;
-
     const roomName = `user:${userId}`;
     socket.join(roomName);
+    console.log(`[DEBUG] Socket: User ${userId} joined room ${roomName}`);
 
-    console.log(`User ${userId} joined room ${roomName}`);
     socket.on('disconnect', () => {
-      console.log('Client disconnected');
+      console.log(`[DEBUG] Socket: User ${userId} disconnected`);
     });
-
-    redis.subscribe("socket:notification");
-
-  redis.on("message", (_, message) => {
-    const data = JSON.parse(message);
-
-    io.to(`user:${data.userId}`).emit("notification", data);})
-
-    socket.emit("hii")
-
-  })
+  });
 };

@@ -28,4 +28,7 @@ router.delete(
   notificationsController.deleteNotification
 );
 
+// Test notification
+router.post('/test', authenticate, notificationsController.sendTestNotification);
+
 export default router;

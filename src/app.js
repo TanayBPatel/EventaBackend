@@ -32,6 +32,8 @@ import {socketInit} from './socket/socketServer.js'
 // Background jobs
 import './jobs/seatReleaser.js';
 import './jobs/telemetryWorker.js';
+import './queue/workers/workerNotification.js';
+import './queue/workers/workerEmail.js';
 
 import { createServer } from "http";
 import { Server } from "socket.io";
@@ -104,14 +106,18 @@ app.get('/api/ping', (req, res) => {
 
 // API Routes
 // Mount instrumented routes with optional auth + telemetry/interaction tracking
+app.use((req, res, next) => {
+  console.log(`[DEBUG] Request: ${req.method} ${req.url}`);
+  next();
+});
 app.use('/api/events', optionalAuth, telemetryLogger, eventsRoutes);
 app.use('/api/bookings', bookingsRoutes);
 app.use('/api/tickets', ticketsRoutes);
 app.use('/api/marketplace', marketplaceRoutes);
 app.use('/api/wallet', walletRoutes);
 app.use('/api/scan', scanRoutes);
+app.use('/api/home', optionalAuth, homeRoutes);
 app.use('/api/search', optionalAuth, telemetryLogger, interactionTracker, searchRoutes);
-app.use('/api/home', optionalAuth, telemetryLogger, interactionTracker, homeRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use("/send", sendTestEmail);
 

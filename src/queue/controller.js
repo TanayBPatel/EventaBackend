@@ -185,17 +185,13 @@ export const scheduleWalletNotification = async ({
   reason,
   email
 }) => {
+  console.log(`[DEBUG] Scheduling wallet notification for user ${userId}, type: ${type}`);
   const message = type === 'CREDIT' 
     ? `$${amount} credited to your wallet. Reason: ${reason}`
     : `$${amount} debited from your wallet. Reason: ${reason}`;
 
-  await notificationQueue.add("wallet-transaction", {
-    userId,
-    title: "Wallet Update",
-    message,
-    type: "WALLET_TRANSACTION",
-    metadata: { amount, transactionType: type }
-  });
+  // We've moved the in-app notification to be synchronous for instant feedback.
+  // This background worker will solely handle the email.
 
   await emailQueue.add("wallet-email", {
     email,

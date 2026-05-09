@@ -25,7 +25,7 @@ export const createEvent = async (req, res, next) => {
 
 export const getAllEvents = async (req, res, next) => {
   try {
-    const { city, category, status, startDate, endDate, page = 1, limit = 20 } = req.query;
+    const { city, category, status, startDate, endDate, q, page = 1, limit = 20 } = req.query;
     
     const filters = {
       city,
@@ -33,6 +33,7 @@ export const getAllEvents = async (req, res, next) => {
       status,
       startDate,
       endDate,
+      q,
       page: parseInt(page),
       limit: parseInt(limit),
     };
@@ -142,6 +143,24 @@ export const getMyEvents = async (req, res, next) => {
     res.json({
       success: true,
       data: { events },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getOrganizerStats = async (req, res, next) => {
+  try {
+    const stats = await eventsService.getOrganizerStats(req.user.id);
+    const { getWalletBalance } = await import('../wallet/service.js');
+    const balance = await getWalletBalance(req.user.id);
+
+    res.json({
+      success: true,
+      data: {
+        ...stats,
+        wallet_balance: balance
+      },
     });
   } catch (error) {
     next(error);

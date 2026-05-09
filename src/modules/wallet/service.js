@@ -142,8 +142,23 @@ export const adjustBalance = async (client, userId, amount, type, reason, refere
     [wallet.id, adjustment, type, reason, referenceId, referenceType, metadata, status]
   );
   
-  // 4. Schedule wallet notification if email is provided and status is COMPLETED
+  // 4. Notification and Email scheduling
   if (status === 'COMPLETED' && userEmail) {
+    // 1. Direct in-app notification for instant UI update
+    const { createNotification } = await import('../notifications/service.js');
+    const msg = type === 'CREDIT' 
+      ? `₹${amount} credited to your wallet. Reason: ${reason}`
+      : `₹${amount} debited from your wallet. Reason: ${reason}`;
+      
+    await createNotification(
+      userId,
+      'Wallet Update',
+      msg,
+      'WALLET_TRANSACTION',
+      { amount: adjustment, transactionType: type }
+    );
+
+    // 2. Still schedule the email via queue
     await scheduleWalletNotification({
       userId,
       amount: adjustment,
@@ -156,7 +171,7 @@ export const adjustBalance = async (client, userId, amount, type, reason, refere
   return { ...wallet, balance: newBalance };
 };
 
-export const withdrawFunds = async (userId, amount, payoutMethod, payoutDetails) => {
+export const withdrawFunds = async (userId, amount, payoutMethod, payoutDetails, userEmail = null) => {
   if (amount <= 0) {
     throw new AppError('Withdrawal amount must be greater than 0', 400);
   }
@@ -182,6 +197,57 @@ export const withdrawFunds = async (userId, amount, payoutMethod, payoutDetails)
       'PENDING'
     );
 
+    // Notify user of withdrawal request
+    if (userEmail) {
+      const { createNotification } = await import('../notifications/service.js');
+      await createNotification(
+        userId,
+        'Withdrawal Requested',
+        `Your request to withdraw ₹${amount} via ${payoutMethod} has been received and is being processed.`,
+        'WITHDRAWAL_REQUESTED',
+        { amount, payoutMethod }
+      );
+    }
+
     return { message: 'Withdrawal request submitted successfully' };
   });
+};
+
+export const initiateAddFunds = async (userId, userEmail, amount) => {
+  if (amount <= 0) {
+    throw new AppError('Amount must be greater than 0', 400);
+  }
+
+  const { polar } = await import('../../config/polar.js');
+  const wallet = await getWallet(userId);
+  
+  // 1. Get the user's metadata to find their Polar Customer ID if exists
+  const userResult = await pool.query('SELECT polar_customer_id FROM users WHERE id = $1', [userId]);
+  const customerId = userResult.rows[0]?.polar_customer_id;
+
+  const { v4: uuidv4 } = await import('uuid');
+  const transactionId = uuidv4();
+
+  const checkoutParams = {
+    products: [process.env.POLAR_PRODUCT_ID],
+    successUrl: `${process.env.FRONTEND_URL}/success?walletId=${wallet.id}&amount=${amount}&txId=${transactionId}`,
+    amount: Math.round(parseFloat(amount) * 100), 
+    currency: 'usd', 
+    metadata: {
+      walletId: wallet.id,
+      userId: userId,
+      type: 'ADD_FUNDS'
+    }
+  };
+
+  if (customerId) {
+    checkoutParams.customerId = customerId;
+  } else {
+    checkoutParams.customerEmail = userEmail;
+  }
+
+  // 2. Create the checkout
+  const checkout = await polar.checkouts.create(checkoutParams);
+  
+  return checkout.url; 
 };

@@ -58,7 +58,7 @@ export const getUserById = async (userId) => {
     `SELECT u.id, u.email, u.name, u.phone, u.role, u.city,
             c.name as city_name, u.preferences, u.created_at
      FROM users u
-     LEFT JOIN cities c ON u.city::uuid = c.id
+     LEFT JOIN cities c ON c.id::text = u.city OR c.name = u.city
      WHERE u.id = $1::uuid`,
     [userId]
   );
