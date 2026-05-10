@@ -4,7 +4,7 @@
  * Formula: S_is = (|E_sub| / (|V_user| × |V_ticket|)) × e^(-σ²_time)
  */
 
-import { pool } from '../config/database.js';
+import { pool, transaction } from '../config/database.js';
 
 /**
  * Fetch telemetry data from the last N minutes
@@ -167,6 +167,39 @@ export async function analyzeBehavioralGraph(eventId = null, minutesBack = 1440)
 
   // Sort by score descending
   analysisResults.sort((a, b) => b.intentScore - a.intentScore);
+
+  // Update DB for identified bot clusters
+  if (flaggedUsers.size > 0) {
+    try {
+      await transaction(async (client) => {
+        for (const result of analysisResults) {
+          if (result.isBot && result.users.length > 0) {
+            // Ensure columns exist, though normally they would be created via migrations.
+            // Using a simple try-catch around ALTER TABLE is robust for research grade prototypes if needed,
+            // but we'll assume the schema is correctly managed or will be.
+            
+            // 1. Update users table
+            await client.query(
+              `UPDATE users 
+               SET is_flagged_bot = true, intent_score = $1 
+               WHERE id = ANY($2)`,
+              [result.intentScore, result.users]
+            );
+            
+            // 2. Update bookings table
+            await client.query(
+              `UPDATE bookings 
+               SET intent_score_at_booking = $1 
+               WHERE user_id = ANY($2)`,
+              [result.intentScore, result.users]
+            );
+          }
+        }
+      });
+    } catch (err) {
+      console.error('Failed to update DB with bot detection results:', err?.message || err);
+    }
+  }
 
   return {
     clusters: analysisResults,

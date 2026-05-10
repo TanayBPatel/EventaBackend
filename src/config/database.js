@@ -13,10 +13,14 @@ pool.on('connect', () => {
   console.log('✅ Database connected successfully');
 });
 
+let _dbAvailable = true;
 pool.on('error', (err) => {
-  console.error('❌ Unexpected database error:', err);
-  process.exit(-1);
+  console.error('❌ Unexpected database error:', err?.message || err);
+  // Mark DB as unavailable but do not crash process — allow app to continue in degraded/offline mode
+  _dbAvailable = false;
 });
+
+export const isDbAvailable = () => _dbAvailable;
 
 // Query helper with logging
 export const query = async (text, params) => {
