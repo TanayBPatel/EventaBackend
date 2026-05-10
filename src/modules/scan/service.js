@@ -3,34 +3,46 @@ import { AppError } from '../../middleware/errorHandler.js';
 import { scheduleOrganizerNotification } from '../../queue/controller.js';
 import { verifyTOTP } from '../../utils/totpGenerator.js';
 
-export const validateOffline = (sharedSecretSeed, providedTotp, timestampMs = Date.now()) => {
-  if (!sharedSecretSeed || !providedTotp) {
+const checkTicketStatus = (ticket) => {
+  if (ticket.status === 'USED') {
     return {
       valid: false,
-      reason: 'MISSING_INPUT',
-      message: 'sharedSecretSeed and providedTotp are required',
+      reason: 'ALREADY_USED',
+      message: 'This ticket has already been used',
+      usedAt: ticket.used_at,
     };
   }
 
-  const verification = verifyTOTP(sharedSecretSeed, String(providedTotp), timestampMs);
-  if (!verification.valid) {
+  if (ticket.status === 'CANCELLED') {
     return {
       valid: false,
-      reason: 'INVALID_TOTP',
-      message: 'Provided TOTP is invalid for current/previous window',
+      reason: 'CANCELLED',
+      message: 'This ticket has been cancelled',
     };
   }
 
-  return {
-    valid: true,
-    mode: 'OFFLINE',
-    windowOffset: verification.windowOffset,
-    message: verification.windowOffset === 0 ? 'TOTP valid in current window' : 'TOTP valid in previous window',
-  };
+  if (ticket.status === 'TRANSFERRED') {
+    return {
+      valid: false,
+      reason: 'TRANSFERRED',
+      message: 'This ticket has been transferred to another user',
+    };
+  }
+
+  if (!ticket.is_locked) {
+    return {
+      valid: false,
+      reason: 'NOT_LOCKED',
+      message: 'This ticket has not been locked yet',
+    };
+  }
+
+  return null; // All checks passed
 };
 
-export const validateQRCode = async (qrToken, eventId, scannerId) => {
-  // Get ticket details by QR token
+// Path A: OFFLINE mode validation (TOTP-based)
+export const validateOfflineMode = async (ticketId, providedTotp, eventId) => {
+  // Get ticket with seed
   const ticketResult = await pool.query(
     `SELECT t.*, 
             u.name as user_name, u.email as user_email,
@@ -40,53 +52,41 @@ export const validateQRCode = async (qrToken, eventId, scannerId) => {
      JOIN users u ON t.user_id = u.id
      JOIN seats s ON t.seat_id = s.id
      JOIN events e ON t.event_id = e.id
-     WHERE t.qr_payload = $1 AND t.event_id = $2`,
-    [qrToken, eventId]
+     WHERE t.id = $1 AND t.event_id = $2`,
+    [ticketId, eventId]
   );
-  
+
   if (ticketResult.rows.length === 0) {
-    throw new AppError('Invalid QR code or ticket not found', 404);
+    throw new AppError('Ticket not found', 404);
   }
-  
+
   const ticket = ticketResult.rows[0];
-  
-  // Validate ticket status
-  if (ticket.status === 'USED') {
+
+  // Anti-fraud: check USED status FIRST
+  const statusCheck = checkTicketStatus(ticket);
+  if (statusCheck) return statusCheck;
+
+  if (!ticket.shared_secret_seed) {
     return {
       valid: false,
-      reason: 'ALREADY_USED',
-      message: 'This ticket has already been used',
-      usedAt: ticket.used_at,
+      reason: 'NO_SEED',
+      message: 'No offline seed available for this ticket',
     };
   }
-  
-  if (ticket.status === 'CANCELLED') {
+
+  const verification = verifyTOTP(ticket.shared_secret_seed, String(providedTotp), Date.now());
+  if (!verification.valid) {
     return {
       valid: false,
-      reason: 'CANCELLED',
-      message: 'This ticket has been cancelled',
+      reason: 'INVALID_TOTP',
+      message: 'Provided TOTP is invalid',
     };
   }
-  
-  if (ticket.status === 'TRANSFERRED') {
-    return {
-      valid: false,
-      reason: 'TRANSFERRED',
-      message: 'This ticket has been transferred to another user',
-    };
-  }
-  
-  if (!ticket.is_locked) {
-    return {
-      valid: false,
-      reason: 'NOT_LOCKED',
-      message: 'This ticket has not been locked yet',
-    };
-  }
-  
-  // All validations passed
+
   return {
     valid: true,
+    mode: 'OFFLINE',
+    windowOffset: verification.windowOffset,
     ticket: {
       id: ticket.id,
       ticketNumber: ticket.ticket_number,
@@ -99,11 +99,85 @@ export const validateQRCode = async (qrToken, eventId, scannerId) => {
   };
 };
 
-export const markTicketAsUsed = async (qrToken, eventId, scannerId) => {
+// Path B: ONLINE mode validation (server-signed token)
+export const validateOnlineMode = async (qrToken, eventId) => {
+  const ticketResult = await pool.query(
+    `SELECT t.*, 
+            u.name as user_name, u.email as user_email,
+            s.seat_number, s.section,
+            e.title as event_title, e.start_date
+     FROM tickets t
+     JOIN users u ON t.user_id = u.id
+     JOIN seats s ON t.seat_id = s.id
+     JOIN events e ON t.event_id = e.id
+     WHERE t.qr_payload = $1 AND t.event_id = $2`,
+    [qrToken, eventId]
+  );
+
+  if (ticketResult.rows.length === 0) {
+    throw new AppError('Invalid QR code or ticket not found', 404);
+  }
+
+  const ticket = ticketResult.rows[0];
+
+  // Anti-fraud: check USED status FIRST
+  const statusCheck = checkTicketStatus(ticket);
+  if (statusCheck) return statusCheck;
+
+  return {
+    valid: true,
+    mode: 'ONLINE',
+    ticket: {
+      id: ticket.id,
+      ticketNumber: ticket.ticket_number,
+      userName: ticket.user_name,
+      userEmail: ticket.user_email,
+      seatNumber: ticket.seat_number,
+      section: ticket.section,
+      eventTitle: ticket.event_title,
+    },
+  };
+};
+
+// Unified validate: detect payload format and route
+export const validateQRCode = async (qrPayload, eventId, scannerId) => {
+  if (!qrPayload || !eventId) {
+    throw new AppError('qrPayload and eventId required', 400);
+  }
+
+  // Detect format: "ticketId:totp" = offline, else token = online
+  if (qrPayload.includes(':')) {
+    const [ticketId, totp] = qrPayload.split(':');
+    return validateOfflineMode(ticketId, totp, eventId);
+  }
+
+  return validateOnlineMode(qrPayload, eventId);
+};
+
+export const markTicketAsUsed = async (qrPayload, eventId, scannerId) => {
   return await transaction(async (client) => {
-    // Update ticket status directly using QR token
-    const result = await client.query(
-      `UPDATE tickets
+    let query, params;
+
+    // Detect format: "ticketId:totp" = offline, else token = online
+    if (qrPayload.includes(':')) {
+      // Offline mode: parse "ticketId:totp"
+      const [ticketId] = qrPayload.split(':');
+      query = `UPDATE tickets
+       SET
+         status = 'USED',
+         used_at = NOW(),
+         scanned_by = $2
+       WHERE
+         id = $1
+         AND event_id = $3
+         AND status = 'ACTIVE'
+         AND is_locked = true
+       RETURNING
+         id, booking_id, user_id, event_id, seat_id`;
+      params = [ticketId, scannerId, eventId];
+    } else {
+      // Online mode: use qr_payload token
+      query = `UPDATE tickets
        SET
          status = 'USED',
          used_at = NOW(),
@@ -114,22 +188,24 @@ export const markTicketAsUsed = async (qrToken, eventId, scannerId) => {
          AND status = 'ACTIVE'
          AND is_locked = true
        RETURNING
-         id, booking_id, user_id, event_id, seat_id`,
-      [qrToken, scannerId, eventId]
-    );
+         id, booking_id, user_id, event_id, seat_id`;
+      params = [qrPayload, scannerId, eventId];
+    }
+
+    const result = await client.query(query, params);
 
     if (result.rowCount === 0) {
       throw new AppError('Invalid ticket or ticket already used', 400);
     }
 
     const ticket = result.rows[0];
-    
+
     // Notify organizer and attendee of ticket scan
     const eventResult = await client.query(
       'SELECT title, organizer_id FROM events WHERE id = $1',
       [eventId]
     );
-    
+
     if (eventResult.rows.length > 0) {
       const event = eventResult.rows[0];
       // Notify organizer
@@ -150,7 +226,7 @@ export const markTicketAsUsed = async (qrToken, eventId, scannerId) => {
         { eventId, ticketId: ticket.id }
       );
     }
-    
+
     // Log in audit
     await client.query(
       `INSERT INTO audit_logs (user_id, action, resource_type, resource_id, metadata)
@@ -163,7 +239,7 @@ export const markTicketAsUsed = async (qrToken, eventId, scannerId) => {
         JSON.stringify({ eventId, scanTime: new Date() }),
       ]
     );
-    
+
     return ticket;
   });
 };

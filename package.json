@@ -10,6 +10,7 @@
     "migrate": "node src/database/migrate.js",
     "seed": "node src/database/seed.js",
     "seed:research": "node src/scripts/seedResearchData.js",
+    "seed:clean-research": "node src/scripts/cleanResearchSeed.js",
     "verify:bot-detection": "node src/scripts/verifyBotDetection.js",
     "demo:final": "node src/scripts/generateFinalDemo.js",
     "db:reset-seed": "node src/scripts/masterSeed.js",

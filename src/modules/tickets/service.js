@@ -1,4 +1,4 @@
-import { pool } from '../../config/database.js';
+import { pool, isDbAvailable } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { generateQRCode } from '../../utils/qrGenerator.js';
 import { generateSharedSecretSeed, generateTOTP } from '../../utils/totpGenerator.js';
@@ -18,6 +18,9 @@ const ensureTicketTotpColumns = async () => {
 };
 
 export const getTicketById = async (ticketId, userId) => {
+  if (!isDbAvailable()) {
+    throw new AppError('Database currently unavailable', 503);
+  }
   const result = await pool.query(
     `SELECT t.*, 
             e.title as event_title, e.venue, e.start_date, e.end_date,
@@ -39,6 +42,9 @@ export const getTicketById = async (ticketId, userId) => {
 };
 
 export const getUserTickets = async (userId, filters) => {
+  if (!isDbAvailable()) {
+    throw new AppError('Database currently unavailable', 503);
+  }
   const { status, page, limit } = filters;
   
   let query = `
@@ -80,6 +86,10 @@ export const getUserTickets = async (userId, filters) => {
 
 export const getTicketQRCode = async (ticketId, userId) => {
   await ensureTicketTotpColumns();
+  if (!isDbAvailable()) {
+    // Return a graceful error when DB unavailable
+    throw new AppError('Database currently unavailable', 503);
+  }
   const ticket = await getTicketById(ticketId, userId);
   
   // Check if ticket is locked (QR available)
@@ -130,6 +140,9 @@ export const getTicketQRCode = async (ticketId, userId) => {
 
 export const getTicketTimeSlicedQR = async (ticketId, userId) => {
   await ensureTicketTotpColumns();
+  if (!isDbAvailable()) {
+    throw new AppError('Database currently unavailable', 503);
+  }
 
   let ticket = await getTicketById(ticketId, userId);
 
@@ -160,5 +173,6 @@ export const getTicketTimeSlicedQR = async (ticketId, userId) => {
     nextRotationIn,
     timeCounter,
     fallbackQrToken: ticket.qr_payload,
+    sharedSecretSeed,
   };
 };

@@ -16,4 +16,7 @@ router.get('/nearby', optionalAuth, homeController.getNearby);
 // Events by category
 router.get('/categories/:slug', optionalAuth, homeController.getByCategory);
 
+// Research Pillar 4: Track micro-interactions for intent ranking
+router.post('/track-interaction', optionalAuth, homeController.trackInteraction);
+
 export default router;
