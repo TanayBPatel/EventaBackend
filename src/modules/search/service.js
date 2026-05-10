@@ -1,7 +1,43 @@
 import { pool } from '../../config/database.js';
 import { searchEvents as meiliSearchEvents } from '../../utils/searchService.js';
+import { buildSessionBoostMap, rerankEvents } from '../../utils/rankingEngine.js';
 
-export const searchEvents = async (filters) => {
+const fetchRecentTelemetry = async (userId, sessionId, minutesBack = 30) => {
+  const conditions = [];
+  const values = [Date.now() - minutesBack * 60 * 1000];
+
+  if (userId) {
+    values.push(userId);
+    conditions.push(`user_id::text = $${values.length}`);
+  }
+
+  if (sessionId) {
+    values.push(sessionId);
+    conditions.push(`session_id::text = $${values.length}`);
+  }
+
+  if (conditions.length === 0) return [];
+
+  const result = await pool.query(
+    `SELECT event_id, action_type, click_timestamp
+     FROM user_activity_telemetry
+     WHERE click_timestamp >= $1
+       AND (${conditions.join(' OR ')})
+     ORDER BY click_timestamp DESC
+     LIMIT 1000`,
+    values
+  );
+
+  return result.rows;
+};
+
+const applySessionRanking = async (events, context) => {
+  const telemetryRows = await fetchRecentTelemetry(context.userId, context.sessionId);
+  const boostMap = buildSessionBoostMap(telemetryRows);
+  return rerankEvents(events, boostMap, 50);
+};
+
+export const searchEvents = async (filters, context = {}) => {
   const { query, city, category, limit, offset } = filters;
   
   try {
@@ -15,9 +51,10 @@ export const searchEvents = async (filters) => {
     if (category) searchFilters.category = category;
     
     const results = await meiliSearchEvents(query || '', searchFilters);
+    const rankedEvents = await applySessionRanking(results.hits || [], context);
     
     return {
-      events: results.hits,
+      events: rankedEvents,
       total: results.estimatedTotalHits,
       limit,
       offset,
@@ -25,12 +62,12 @@ export const searchEvents = async (filters) => {
   } catch (error) {
     console.error('MeiliSearch error, falling back to PostgreSQL:', error);
     
-    return await postgresSearch(filters);
+    return await postgresSearch(filters, context);
   }
 };
 
 // Fallback PostgreSQL search
-const postgresSearch = async (filters) => {
+const postgresSearch = async (filters, context = {}) => {
   const { query, city, category, limit, offset } = filters;
   
   let sql = `
@@ -71,9 +108,10 @@ const postgresSearch = async (filters) => {
   values.push(limit, offset);
   
   const result = await pool.query(sql, values);
+  const rankedEvents = await applySessionRanking(result.rows, context);
   
   return {
-    events: result.rows,
+    events: rankedEvents,
     total: result.rows.length,
     limit,
     offset,

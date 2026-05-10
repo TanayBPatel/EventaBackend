@@ -24,6 +24,7 @@ import homeRoutes from './modules/home/routes.js';
 import notificationsRoutes from './modules/notifications/routes.js';
 import marketplaceRoutes from './modules/marketplace/routes.js';
 import walletRoutes from './modules/wallet/routes.js';
+import researchRoutes from './modules/admin/researchRoutes.js';
 import { sendTestEmail } from './email/controller.js';
 
 import { setupBullBoard } from "./queue/ui/bullboard.js";
@@ -43,6 +44,12 @@ setupBullBoard(app);
 const httpServer = createServer(app);
 socketInit(httpServer);
 
+const allowedOrigins = new Set([
+  config.frontend.url,
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+]);
+
 
 // Security middleware
 app.use(helmet());
@@ -57,7 +64,14 @@ app.use(helmet());
 // );
 app.use(
   cors({
-    origin: config.frontend.url,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.has(origin)) {
+        callback(null, true);
+        return;
+      }
+
+      callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
   })
@@ -119,6 +133,7 @@ app.use('/api/scan', scanRoutes);
 app.use('/api/home', optionalAuth, homeRoutes);
 app.use('/api/search', optionalAuth, telemetryLogger, interactionTracker, searchRoutes);
 app.use('/api/notifications', notificationsRoutes);
+app.use('/api/admin/research', researchRoutes);
 app.use("/send", sendTestEmail);
 
 // Cities and Categories (simple routes)

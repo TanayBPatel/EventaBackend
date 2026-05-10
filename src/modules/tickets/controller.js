@@ -45,6 +45,19 @@ export const getTicketQR = async (req, res, next) => {
   }
 };
 
+export const getTicketTimeSlicedQR = async (req, res, next) => {
+  try {
+    const qr = await ticketsService.getTicketTimeSlicedQR(req.params.id, req.user.id);
+
+    res.json({
+      success: true,
+      data: { qr },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const downloadTicket = async (req, res, next) => {
   try {
     const ticket = await ticketsService.getTicketById(req.params.id, req.user.id);

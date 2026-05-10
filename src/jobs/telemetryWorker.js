@@ -1,5 +1,5 @@
 import { Worker } from 'bullmq';
-import { redis } from '../config/redis.js';
+import { redis } from '../queue/redisSetup.js';
 import { pool } from '../config/database.js';
 
 // BullMQ consumer for telemetry and interaction events

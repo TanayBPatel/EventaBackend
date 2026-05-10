@@ -1,7 +1,21 @@
 import { pool } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { generateQRCode } from '../../utils/qrGenerator.js';
+import { generateSharedSecretSeed, generateTOTP } from '../../utils/totpGenerator.js';
 import { subHours } from 'date-fns';
+
+let ticketTotpColumnsEnsured = false;
+
+const ensureTicketTotpColumns = async () => {
+  if (ticketTotpColumnsEnsured) return;
+
+  await pool.query(
+    `ALTER TABLE tickets
+     ADD COLUMN IF NOT EXISTS shared_secret_seed VARCHAR(32)`
+  );
+
+  ticketTotpColumnsEnsured = true;
+};
 
 export const getTicketById = async (ticketId, userId) => {
   const result = await pool.query(
@@ -65,6 +79,7 @@ export const getUserTickets = async (userId, filters) => {
 };
 
 export const getTicketQRCode = async (ticketId, userId) => {
+  await ensureTicketTotpColumns();
   const ticket = await getTicketById(ticketId, userId);
   
   // Check if ticket is locked (QR available)
@@ -80,17 +95,19 @@ export const getTicketQRCode = async (ticketId, userId) => {
     
     // Lock the ticket and generate QR
     const qr = await generateQRCode();
+    const sharedSecretSeed = generateSharedSecretSeed();
     
     await pool.query(
       `UPDATE tickets 
-       SET is_locked = true, locked_at = NOW(), qr_code = $1, qr_payload = $2
-       WHERE id = $3`,
-      [qr.dataURL, qr.token, ticketId]
+       SET is_locked = true, locked_at = NOW(), qr_code = $1, qr_payload = $2, shared_secret_seed = $3
+       WHERE id = $4`,
+      [qr.dataURL, qr.token, sharedSecretSeed, ticketId]
     );
     
     return {
       qrCode: qr.dataURL,
       qrToken: qr.token, // Exposing token for testing
+      sharedSecretSeed,
       ticketNumber: ticket.ticket_number,
       eventTitle: ticket.event_title,
       seatNumber: ticket.seat_number,
@@ -108,5 +125,40 @@ export const getTicketQRCode = async (ticketId, userId) => {
     ticketNumber: ticket.ticket_number,
     eventTitle: ticket.event_title,
     seatNumber: ticket.seat_number,
+  };
+};
+
+export const getTicketTimeSlicedQR = async (ticketId, userId) => {
+  await ensureTicketTotpColumns();
+
+  let ticket = await getTicketById(ticketId, userId);
+
+  if (!ticket.is_locked) {
+    await getTicketQRCode(ticketId, userId);
+    ticket = await getTicketById(ticketId, userId);
+  }
+
+  let sharedSecretSeed = ticket.shared_secret_seed;
+  if (!sharedSecretSeed) {
+    sharedSecretSeed = generateSharedSecretSeed();
+    await pool.query(
+      `UPDATE tickets
+       SET shared_secret_seed = $1
+       WHERE id = $2`,
+      [sharedSecretSeed, ticketId]
+    );
+  }
+
+  const { totp, nextRotationIn, timeCounter } = generateTOTP(sharedSecretSeed);
+
+  return {
+    ticketId: ticket.id,
+    ticketNumber: ticket.ticket_number,
+    eventTitle: ticket.event_title,
+    seatNumber: ticket.seat_number,
+    totp,
+    nextRotationIn,
+    timeCounter,
+    fallbackQrToken: ticket.qr_payload,
   };
 };
