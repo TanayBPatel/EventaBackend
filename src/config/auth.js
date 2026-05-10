@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { polar, checkout, webhooks } from "@polar-sh/better-auth";
 import { Polar } from "@polar-sh/sdk";
 import { pool } from "./database.js";
+import bcrypt from "bcrypt";
 
 const polarClient = new Polar({
   accessToken: process.env.POLAR_ACCESS_TOKEN,
@@ -92,7 +93,15 @@ export const auth = betterAuth({
       updatedAt: "updated_at",
     },
   },
-  emailAndPassword: { enabled: true },
+  emailAndPassword: { 
+    enabled: true,
+    async hash(password) {
+      return await bcrypt.hash(password, 10);
+    },
+    async verify(password, hash) {
+      return await bcrypt.compare(password, hash);
+    }
+  },
   advanced: {
     database: {
       generateId: "uuid"

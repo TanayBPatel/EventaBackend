@@ -124,19 +124,31 @@ export const markTicketAsUsed = async (qrToken, eventId, scannerId) => {
 
     const ticket = result.rows[0];
     
-    // Notify organizer of ticket scan
+    // Notify organizer and attendee of ticket scan
     const eventResult = await client.query(
       'SELECT title, organizer_id FROM events WHERE id = $1',
       [eventId]
     );
     
     if (eventResult.rows.length > 0) {
+      const event = eventResult.rows[0];
+      // Notify organizer
       await scheduleOrganizerNotification({
-        organizerId: eventResult.rows[0].organizer_id,
-        eventTitle: eventResult.rows[0].title,
+        organizerId: event.organizer_id,
+        eventTitle: event.title,
         type: 'TICKET_SCAN',
         metadata: { ticketId: ticket.id, scannerId }
       });
+
+      // Notify the user (attendee)
+      const { createNotification } = await import('../notifications/service.js');
+      await createNotification(
+        ticket.user_id,
+        'Entry Confirmed',
+        `Your ticket for "${event.title}" has been successfully scanned. Enjoy the event!`,
+        'TICKET_SCANNED',
+        { eventId, ticketId: ticket.id }
+      );
     }
     
     // Log in audit

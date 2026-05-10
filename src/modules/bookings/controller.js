@@ -24,26 +24,15 @@ export const reserveSeats = async (req, res, next) => {
     const userId = req.user.id;
     const userEmail = req.user.email; // Ensure your auth middleware passes email
     
-    // 1. Create the booking in DB
-    const booking = await bookingsService.reserveSeats(userId, eventId, seatIds);
+    // 1. Create the booking and generate payment URL in service
+    const result = await bookingsService.reserveSeats(userId, eventId, seatIds);
     
-    // 2. NEW: Generate the Polar Payment Link
-    const paymentUrl = await bookingsService.initiatePayment(
-      booking.id, 
-      userId,
-      userEmail,
-      booking.total_amount
-    );
-    
-    await logAudit(userId, 'SEATS_RESERVED', 'booking', booking.id, { seatIds });
+    await logAudit(userId, 'SEATS_RESERVED', 'booking', result.id, { seatIds });
     
     res.status(201).json({
       success: true,
       message: 'Seats reserved. Please complete payment within 10 minutes.',
-      data: { 
-        booking,
-        paymentUrl // Send this to the user
-      },
+      data: result,
     });
   } catch (error) {
     next(error);
@@ -177,11 +166,38 @@ export const extendReservation = async (req, res, next) => {
   try {
     const booking = await bookingsService.extendReservation(req.params.id, req.user.id);
     
+    await logAudit(req.user.id, 'RESERVATION_EXTENDED', 'booking', booking.id);
+    
     res.json({
       success: true,
-      message: 'Reservation extended successfully',
+      message: 'Reservation extended',
       data: { booking },
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const simulateWebhook = async (req, res, next) => {
+  try {
+    // Only allow in dev
+    if (process.env.NODE_ENV !== 'development') {
+       return res.status(403).json({ success: false, message: 'Forbidden' });
+    }
+    
+    const bookingId = req.params.id;
+    
+    // Auto-extend expiry for dev simulation to prevent 'Booking has expired' errors
+    const { pool } = await import('../../config/database.js');
+    await pool.query(
+      "UPDATE bookings SET booking_expires_at = NOW() + INTERVAL '10 minutes' WHERE id = $1 AND status = 'PENDING'",
+      [bookingId]
+    );
+
+    // Call confirm booking directly
+    await bookingsService.confirmBooking(req.user.id, bookingId, `sim_${Date.now()}`);
+    
+    res.json({ success: true });
   } catch (error) {
     next(error);
   }

@@ -1,8 +1,8 @@
-import { createClient } from 'redis';
+import Redis from 'ioredis';
 import { config } from './env.js';
 
-const redisClient = createClient({
-  url: config.redis.url,
+const redisClient = new Redis(config.redis.url, {
+  maxRetriesPerRequest: null,
 });
 
 redisClient.on('error', (err) => {
@@ -14,7 +14,8 @@ redisClient.on('connect', () => {
 });
 
 export const connectRedis = async () => {
-  if (!redisClient.isOpen) {
+  // ioredis connects automatically, but we can check status
+  if (redisClient.status !== 'ready' && redisClient.status !== 'connecting') {
     await redisClient.connect();
   }
 };
@@ -22,7 +23,7 @@ export const connectRedis = async () => {
 // Seat lock helpers
 export const setSeatLock = async (seatId, userId, ttl) => {
   const key = `seat:lock:${seatId}`;
-  await redisClient.setEx(key, ttl, userId);
+  await redisClient.set(key, userId, 'EX', ttl);
 };
 
 export const getSeatLock = async (seatId) => {
@@ -42,7 +43,7 @@ export const extendSeatLock = async (seatId, ttl) => {
 
 // General cache helpers
 export const setCache = async (key, value, ttl = 3600) => {
-  await redisClient.setEx(key, ttl, JSON.stringify(value));
+  await redisClient.set(key, JSON.stringify(value), 'EX', ttl);
 };
 
 export const getCache = async (key) => {
@@ -57,8 +58,9 @@ export const deleteCache = async (key) => {
 export const deleteCachePattern = async (pattern) => {
   const keys = await redisClient.keys(pattern);
   if (keys.length > 0) {
-    await redisClient.del(keys);
+    await redisClient.del(...keys);
   }
 };
 
+export { redisClient as redis };
 export default redisClient;

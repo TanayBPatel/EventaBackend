@@ -84,3 +84,18 @@ export const checkListingStatus = async (req, res, next) => {
     next(error);
   }
 };
+
+export const simulateWebhook = async (req, res, next) => {
+  try {
+    if (process.env.NODE_ENV !== 'development') {
+       return res.status(403).json({ success: false, message: 'Forbidden' });
+    }
+    
+    const listingId = req.params.id;
+    await marketplaceService.completeMarketplacePurchase(listingId, req.user.id, `sim_${Date.now()}`);
+    
+    res.json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+};

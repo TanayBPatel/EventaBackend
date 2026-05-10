@@ -44,4 +44,7 @@ router.get(
   marketplaceController.checkListingStatus
 );
 
+// Dev only route to simulate webhook
+router.post('/:id/simulate-webhook', authenticate, marketplaceController.simulateWebhook);
+
 export default router;

@@ -44,10 +44,12 @@ export const getUserTickets = async (userId, filters) => {
   let query = `
     SELECT t.*, 
            e.title as event_title, e.venue, e.start_date, e.banner_image,
-           s.seat_number, s.section
+           s.seat_number, s.section,
+           c.name as category_name
     FROM tickets t
     JOIN events e ON t.event_id = e.id
     JOIN seats s ON t.seat_id = s.id
+    LEFT JOIN categories c ON e.category_id = c.id
     WHERE t.user_id = $1
   `;
   

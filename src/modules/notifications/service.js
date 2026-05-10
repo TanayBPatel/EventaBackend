@@ -1,12 +1,28 @@
 import { pool } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
+import { redis } from '../../config/redis.js';
 
 export const createNotification = async (userId, title, message, type, metadata = {}) => {
-  await pool.query(
-    `INSERT INTO notifications (user_id, title, message, type, metadata)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [userId, title, message, type, JSON.stringify(metadata)]
-  );
+  try {
+    const result = await pool.query(
+      `INSERT INTO notifications (user_id, title, message, type, metadata)
+       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [userId, title, message, type, JSON.stringify(metadata)]
+    );
+
+    const notification = result.rows[0];
+
+    // Publish to Redis for real-time delivery via Socket.io
+    await redis.publish('socket:notification', JSON.stringify({
+      userId,
+      ...notification
+    }));
+
+    return notification;
+  } catch (error) {
+    console.error('Error creating notification:', error);
+    throw error;
+  }
 };
 
 export const getUserNotifications = async (userId, filters) => {

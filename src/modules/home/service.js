@@ -9,11 +9,14 @@ export const getPersonalizedRecommendations = async (userId) => {
   
   // Get user's city and preferences
   const userResult = await pool.query(
-    'SELECT city, preferences FROM users WHERE id = $1',
+    `SELECT ci.id as city_id, u.preferences 
+     FROM users u 
+     LEFT JOIN cities ci ON LOWER(u.city) = LOWER(ci.name)
+     WHERE u.id = $1`,
     [userId]
   );
   
-  const user = userResult.rows[0];
+  const user = userResult.rows[0] || { city_id: null, preferences: {} };
   
   // Get user's activity (viewed categories, booked events)
   const activityResult = await pool.query(
@@ -33,6 +36,7 @@ export const getPersonalizedRecommendations = async (userId) => {
   // Build recommendation query with scoring
   let query = `
     SELECT e.*, c.name as category_name, ci.name as city_name,
+           (SELECT json_agg(json_build_object('name', sc.name, 'price', sc.price, 'total_seats', sc.total_seats, 'available_seats', sc.available_seats)) FROM seat_categories sc WHERE sc.event_id = e.id) as seat_categories,
            (
              CASE 
                WHEN e.city_id = $1 THEN 10
@@ -53,7 +57,7 @@ export const getPersonalizedRecommendations = async (userId) => {
     LIMIT 20
   `;
   
-  const result = await pool.query(query, [user.city, preferredCategories]);
+  const result = await pool.query(query, [user.city_id, preferredCategories]);
   
   // Cache for 1 hour
   await setCache(cacheKey, result.rows, 3600);
@@ -61,13 +65,21 @@ export const getPersonalizedRecommendations = async (userId) => {
   return result.rows;
 };
 
-export const getTrendingEvents = async (limit, cityId) => {
+export const getTrendingEvents = async (limit, cityParam) => {
+  // If cityParam is a string (name), lookup the ID
+  let cityId = cityParam;
+  if (cityParam && typeof cityParam === 'string' && cityParam.length > 0 && !cityParam.includes('-')) {
+    const cityLookup = await pool.query('SELECT id FROM cities WHERE LOWER(name) = LOWER($1)', [cityParam]);
+    cityId = cityLookup.rows[0]?.id;
+  }
+
   const cacheKey = `trending:${cityId || 'all'}`;
   const cached = await getCache(cacheKey);
   if (cached) return cached;
   
   let query = `
     SELECT e.*, c.name as category_name, ci.name as city_name,
+           (SELECT json_agg(json_build_object('name', sc.name, 'price', sc.price, 'total_seats', sc.total_seats, 'available_seats', sc.available_seats)) FROM seat_categories sc WHERE sc.event_id = e.id) as seat_categories,
            (SELECT COUNT(*) FROM bookings b WHERE b.event_id = e.id AND b.status = 'CONFIRMED') as booking_count
     FROM events e
     LEFT JOIN categories c ON e.category_id = c.id
@@ -110,7 +122,8 @@ export const getNearbyEvents = async (cityName, limit) => {
   const cityId = cityResult.rows[0].id;
   
   const result = await pool.query(
-    `SELECT e.*, c.name as category_name, ci.name as city_name
+    `SELECT e.*, c.name as category_name, ci.name as city_name,
+            (SELECT json_agg(json_build_object('name', sc.name, 'price', sc.price, 'total_seats', sc.total_seats, 'available_seats', sc.available_seats)) FROM seat_categories sc WHERE sc.event_id = e.id) as seat_categories
      FROM events e
      LEFT JOIN categories c ON e.category_id = c.id
      LEFT JOIN cities ci ON e.city_id = ci.id
@@ -127,7 +140,8 @@ export const getNearbyEvents = async (cityName, limit) => {
 
 export const getEventsByCategory = async (categorySlug, limit, cityName) => {
   let query = `
-    SELECT e.*, c.name as category_name, ci.name as city_name
+    SELECT e.*, c.name as category_name, ci.name as city_name,
+           (SELECT json_agg(json_build_object('name', sc.name, 'price', sc.price, 'total_seats', sc.total_seats, 'available_seats', sc.available_seats)) FROM seat_categories sc WHERE sc.event_id = e.id) as seat_categories
     FROM events e
     JOIN categories c ON e.category_id = c.id
     LEFT JOIN cities ci ON e.city_id = ci.id

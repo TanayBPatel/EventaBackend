@@ -23,4 +23,16 @@ router.post(
   walletController.requestWithdrawal
 );
 
+router.post(
+  '/add-funds',
+  [
+    body('amount').isFloat({ min: 1.00 }).withMessage('Minimum deposit amount is 1.00')
+  ],
+  validate,
+  walletController.addFunds
+);
+
+// Dev only route to simulate webhook
+router.post('/:id/simulate-webhook', walletController.simulateWebhook);
+
 export default router;

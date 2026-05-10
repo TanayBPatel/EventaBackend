@@ -9,6 +9,9 @@ const router = express.Router();
 // This route must be PUBLIC
 router.post('/webhook', express.raw({type: 'application/json'}), handleWebhook);
 
+// Dev only route to simulate webhook
+router.post('/:id/simulate-webhook', authenticate, bookingsController.simulateWebhook);
+
 // Reserve seats (soft lock)
 router.post(
   '/reserve',

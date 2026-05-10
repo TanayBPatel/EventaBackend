@@ -17,6 +17,7 @@ export const createEvent = async (eventData) => {
     totalSeats,
     tags,
     seatCategories,
+    status,
   } = eventData;
   
   // Lookup city by name
@@ -81,7 +82,7 @@ export const createEvent = async (eventData) => {
         totalSeats,
         totalSeats,
         tags || [],
-        'DRAFT',
+        status || 'PUBLISHED',
       ]
     );
     
@@ -122,7 +123,7 @@ export const createEvent = async (eventData) => {
 };
 
 export const getAllEvents = async (filters) => {
-  const { city, category, status, startDate, endDate, page, limit } = filters;
+  const { city, category, status, startDate, endDate, q, page, limit } = filters;
   
   // Lookup city ID if city name provided
   let cityId = null;
@@ -151,6 +152,7 @@ export const getAllEvents = async (filters) => {
   let query = `
     SELECT e.*, c.name as category_name, ci.name as city_name,
            u.name as organizer_name,
+           (SELECT json_agg(json_build_object('name', sc.name, 'price', sc.price, 'total_seats', sc.total_seats, 'available_seats', sc.available_seats)) FROM seat_categories sc WHERE sc.event_id = e.id) as seat_categories,
            (SELECT COUNT(*) FROM bookings b WHERE b.event_id = e.id AND b.status = 'CONFIRMED') as bookings_count
     FROM events e
     LEFT JOIN categories c ON e.category_id = c.id
@@ -161,6 +163,12 @@ export const getAllEvents = async (filters) => {
   
   const values = [];
   let paramCount = 1;
+
+  if (q) {
+    query += ` AND (e.title ILIKE $${paramCount} OR e.description ILIKE $${paramCount} OR e.venue ILIKE $${paramCount})`;
+    values.push(`%${q}%`);
+    paramCount++;
+  }
   
   if (cityId) {
     query += ` AND ci.id = $${paramCount++}`;
@@ -396,6 +404,7 @@ export const getEventSeats = async (eventId) => {
 export const getEventsByOrganizer = async (organizerId) => {
   const result = await pool.query(
     `SELECT e.*, c.name as category_name, ci.name as city_name,
+            (SELECT json_agg(json_build_object('name', sc.name, 'price', sc.price, 'total_seats', sc.total_seats, 'available_seats', sc.available_seats)) FROM seat_categories sc WHERE sc.event_id = e.id) as seat_categories,
             (SELECT COUNT(*) FROM bookings b WHERE b.event_id = e.id AND b.status = 'CONFIRMED') as bookings_count
      FROM events e
      LEFT JOIN categories c ON e.category_id = c.id
@@ -406,6 +415,23 @@ export const getEventsByOrganizer = async (organizerId) => {
   );
   
   return result.rows;
+};
+
+export const getOrganizerStats = async (organizerId) => {
+  const statsResult = await pool.query(
+    `SELECT 
+      COALESCE(SUM(b.total_amount), 0) as total_revenue,
+      COUNT(b.id) as tickets_sold,
+      (SELECT COUNT(*) FROM tickets t 
+       JOIN events e2 ON t.event_id = e2.id 
+       WHERE e2.organizer_id = $1 AND t.status = 'USED') as attendees_count
+     FROM bookings b
+     JOIN events e ON b.event_id = e.id
+     WHERE e.organizer_id = $1 AND b.status = 'CONFIRMED'`,
+    [organizerId]
+  );
+
+  return statsResult.rows[0];
 };
 
 export const trackActivity = async (userId, eventId, activityType) => {
