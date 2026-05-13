@@ -82,16 +82,24 @@ export const trackInteraction = async (req, res, next) => {
     const strengthMap = { HOVER: 0.2, CLICK: 0.5, BOOKMARK: 0.8, SHARE: 0.9 };
     const interactionStrength = strengthMap[actionType] || 0.1;
 
-    console.log(`[TELEMETRY] User=${userId} Event=${eventId} Action=${actionType} Strength=${interactionStrength}`);
+    // Derive ip_hash and user_agent_hash for bot detection clustering
+    const crypto = await import('crypto');
+    const clientIp = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
+    const userAgent = req.headers['user-agent'] || 'unknown';
+    const ipHash = crypto.createHash('sha256').update(clientIp).digest('hex').slice(0, 16);
+    const userAgentHash = crypto.createHash('sha256').update(userAgent).digest('hex').slice(0, 16);
+    const clickTimestamp = timestamp || Date.now();
 
-    // Fire-and-forget: log to user_activity_telemetry if table exists
+    console.log(`[TELEMETRY] User=${userId} Event=${eventId} Action=${actionType} Strength=${interactionStrength} IP_Hash=${ipHash}`);
+
+    // Write to user_activity_telemetry with all columns needed by botDetectionEngine
     try {
       const { pool } = await import('../../config/database.js');
       await pool.query(
-        `INSERT INTO user_activity_telemetry (user_id, event_id, action_type, interaction_strength, created_at)
-         VALUES ($1, $2, $3, $4, NOW())
+        `INSERT INTO user_activity_telemetry (user_id, event_id, action_type, interaction_strength, click_timestamp, ip_hash, user_agent_hash, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
          ON CONFLICT DO NOTHING`,
-        [userId, eventId, actionType, interactionStrength]
+        [userId, eventId, actionType, interactionStrength, clickTimestamp, ipHash, userAgentHash]
       );
     } catch (dbErr) {
       // Table may not exist yet — silently log
