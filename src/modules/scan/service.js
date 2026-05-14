@@ -40,6 +40,27 @@ const checkTicketStatus = (ticket) => {
   return null; // All checks passed
 };
 
+const getTicketStateForValidation = async (qrPayload, eventId) => {
+  if (qrPayload.includes(':')) {
+    const [ticketId] = qrPayload.split(':');
+    const result = await pool.query(
+      `SELECT id, status, used_at
+       FROM tickets
+       WHERE id = $1 AND event_id = $2`,
+      [ticketId, eventId]
+    );
+    return result.rows[0] || null;
+  }
+
+  const result = await pool.query(
+    `SELECT id, status, used_at
+     FROM tickets
+     WHERE qr_payload = $1 AND event_id = $2`,
+    [qrPayload, eventId]
+  );
+  return result.rows[0] || null;
+};
+
 // Path A: OFFLINE mode validation (TOTP-based)
 export const validateOfflineMode = async (ticketId, providedTotp, eventId) => {
   // Get ticket with seed
@@ -143,6 +164,12 @@ export const validateOnlineMode = async (qrToken, eventId) => {
 export const validateQRCode = async (qrPayload, eventId, scannerId) => {
   if (!qrPayload || !eventId) {
     throw new AppError('qrPayload and eventId required', 400);
+  }
+
+  // Hard gate: reject previously used tickets before any token/TOTP validation.
+  const ticketState = await getTicketStateForValidation(qrPayload, eventId);
+  if (ticketState?.status === 'USED') {
+    throw new AppError('ENTRY REJECTED: TICKET ALREADY SCANNED', 403);
   }
 
   // Detect format: "ticketId:totp" = offline, else token = online
