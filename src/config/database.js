@@ -8,8 +8,12 @@ export const pool = new Pool({
   ssl: config.env === 'production' ? { rejectUnauthorized: false } : false,
 });
 
-// Test connection
+// Self-healing connection flag
 pool.on('connect', () => {
+  if (!_dbAvailable) {
+    console.log('✅ Database connection restored — clearing 503 state');
+  }
+  _dbAvailable = true;
   console.log('✅ Database connected successfully');
 });
 
