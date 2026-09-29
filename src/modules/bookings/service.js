@@ -8,135 +8,319 @@ import { sendBookingConfirmation } from '../../utils/emailService.js';
 import { scheduleBookingCancellation, scheduleOrganizerNotification } from '../../queue/controller.js';
 import { incrementActiveConnections, decrementActiveConnections, decideAdaptiveLockStrategy } from './adaptiveController.js';
 
-export const reserveSeats = async (userId, eventId, seatIds) => {
-  // Increment active booking connections and decide adaptive lock strategy
+export const reserveSeats = async (userIdOrOptions, eventIdParam, seatIdsParam, requestContextParam = {}) => {
+  let userId, eventId, seatIds, requestContext;
+  if (typeof userIdOrOptions === 'object' && userIdOrOptions !== null && !Array.isArray(userIdOrOptions)) {
+    userId = userIdOrOptions.userId;
+    eventId = userIdOrOptions.eventId;
+    seatIds = userIdOrOptions.seatIds;
+    requestContext = userIdOrOptions.requestContext || {};
+  } else {
+    userId = userIdOrOptions;
+    eventId = eventIdParam;
+    seatIds = seatIdsParam;
+    requestContext = requestContextParam || {};
+  }
+
+  const startTime = Date.now();
+  let redisLockAcquired = null;
+  let dbLockAcquired = false;
+  let lockWaitTimeMs = 0;
+
+  // 1. IN-PATH PCCD COORDINATION & BOT DETECTION CHECK (BEFORE SEAT LOCKING)
+  let pccdGate = null;
+  try {
+    const { pccdEngine } = await import('../botDetection/PccdEngine.js');
+    pccdGate = await pccdEngine.checkGate(eventId, userId);
+  } catch (e) {
+    // Non-fatal fallback
+  }
+
+  let riskResult = {
+    allowed: pccdGate ? pccdGate.allowed : true,
+    riskScore: pccdGate ? (pccdGate.isAlarm ? 1.0 : 0.05) : 0.05,
+    reasons: pccdGate?.reasons || [],
+  };
+
+  if (pccdGate && !pccdGate.allowed) {
+    const { recordLockingMetric } = await import('./adaptiveController.js');
+    await recordLockingMetric({
+      eventId,
+      userId,
+      seatIds,
+      strategy: 'BLOCKED_PCCD',
+      contentionLevel: 'HIGH_RISK',
+      redisLockResult: false,
+      dbLockResult: false,
+      lockWaitTimeMs: 0,
+      bookingLatencyMs: Date.now() - startTime,
+      status: 'BLOCKED_BY_BOT_DETECTION',
+      riskScore: 1.0,
+      reasons: pccdGate.reasons,
+    });
+
+    throw new AppError(
+      `Booking rejected: Coordinated automated activity detected (${pccdGate.reasons.join(', ')})`,
+      403
+    );
+  }
+
+  // Fallback to legacy/baseline check if PCCD recorded no evidence
+  if (!pccdGate || pccdGate.lnE === 0) {
+    const { evaluateBookingRisk } = await import('../../utils/botDetectionEngine.js');
+    riskResult = await evaluateBookingRisk({
+      userId,
+      eventId,
+      seatIds,
+      ipHash: requestContext.ipHash,
+      userAgentHash: requestContext.userAgentHash,
+    });
+
+    if (!riskResult.allowed) {
+      const { recordLockingMetric } = await import('./adaptiveController.js');
+      await recordLockingMetric({
+        eventId,
+        userId,
+        seatIds,
+        strategy: 'BLOCKED_BOT',
+        contentionLevel: 'HIGH_RISK',
+        redisLockResult: false,
+        dbLockResult: false,
+        lockWaitTimeMs: 0,
+        bookingLatencyMs: Date.now() - startTime,
+        status: 'BLOCKED_BY_BOT_DETECTION',
+        riskScore: riskResult.riskScore,
+        reasons: riskResult.reasons,
+      });
+
+      throw new AppError(
+        `Booking rejected: Automated activity detected (${riskResult.reasons.join(', ')})`,
+        403
+      );
+    }
+  }
+
+  // 2. MEASURE REAL CONTENTION & DECIDE STRATEGY
   await incrementActiveConnections();
-  const { strategy: lockStrategy, activeConnections } = await decideAdaptiveLockStrategy();
+  const {
+    strategy: lockStrategy,
+    contentionLevel,
+    contentionScore,
+    eventDemand,
+    activeConnections,
+  } = await decideAdaptiveLockStrategy(eventId);
+
+  const acquiredRedisSeats = [];
 
   try {
-    return await transaction(async (client) => {
-      // Fail fast if any DB statement blocks too long (e.g., lock contention)
-      await client.query('SET LOCAL statement_timeout TO 3000');
-    // Check event exists and is bookable
-    const eventResult = await client.query(
-      'SELECT id, title, start_date, status FROM events WHERE id = $1',
-      [eventId]
-    );
-    
-    if (eventResult.rows.length === 0) {
-      throw new AppError('Event not found', 404);
-    }
-    
-    const event = eventResult.rows[0];
-    
-    if (event.status !== 'PUBLISHED') {
-      throw new AppError('Event is not available for booking', 400);
-    }
-    
-    // Check if event has already started
-    if (new Date(event.start_date) < new Date()) {
-      throw new AppError('Cannot book tickets for past events', 400);
-    }
-    
-    // Check seats availability and lock them
-    for (const seatId of seatIds) {
-      // NOTE: Redis locks are skipped here to avoid test hangs; DB row locks still enforce exclusivity
-      const redisLock = null;
-      
-      // Check DB status
-      let seatResult;
-      try {
-        // NOWAIT makes the loser fail immediately instead of hanging on the row lock
-        seatResult = await client.query(
-          'SELECT id, status, seat_number FROM seats WHERE id = $1 AND event_id = $2 FOR UPDATE NOWAIT',
-          [seatId, eventId]
-        );
-      } catch (err) {
-        // 55P03 = lock_not_available (someone else holds the row lock)
-        if (err.code === '55P03') {
-          throw new AppError('One or more seats are already being booked', 409);
+    // 3. ADAPTIVE REDIS DISTRIBUTED LOCK (WHEN STRATEGY IS 'SOFT' OR 'HARD')
+    if (lockStrategy === 'SOFT' || lockStrategy === 'HARD') {
+      const { acquireSeatLockNX } = await import('../../config/redis.js');
+      const redisStart = Date.now();
+
+      for (const seatId of seatIds) {
+        const acquired = await acquireSeatLockNX(seatId, userId, config.booking.softLockTimeout);
+        if (acquired === false) {
+          // Explicit Redis lock conflict: another user holds the lease
+          redisLockAcquired = false;
+          throw new AppError(`Seat is currently being reserved by another user (Redis lease)`, 409);
         }
-        throw err;
+        if (acquired === true) {
+          acquiredRedisSeats.push(seatId);
+          redisLockAcquired = true;
+        }
       }
-      
-      if (seatResult.rows.length === 0) {
-        throw new AppError('Invalid seat selection', 400);
-      }
-      
-      const seat = seatResult.rows[0];
-      
-      if (seat.status !== 'AVAILABLE') {
-        throw new AppError(`Seat ${seat.seat_number} is not available`, 409);
-      }
-      
-      // Soft lock in DB
-      await client.query(
-        'UPDATE seats SET status = $1, locked_by = $2, locked_at = NOW() WHERE id = $3',
-        ['SOFT_LOCKED', userId, seatId]
-      );
-      
-      // Lock in Redis (best effort, non-blocking)
-      setSeatLock(seatId, userId, config.booking.softLockTimeout).catch((err) => {
-        console.error('Redis lock set failed (non-blocking):', err?.message || err);
-      });
-    }
-    
-    // Calculate total amount
-    const seatsResult = await client.query(
-      `SELECT s.id, sc.price 
-       FROM seats s
-       JOIN seat_categories sc ON s.seat_category_id = sc.id
-       WHERE s.id = ANY($1)`,
-      [seatIds]
-    );
-    
-    const totalAmount = seatsResult.rows.reduce((sum, seat) => sum + parseFloat(seat.price), 0);
-    
-    // Create booking with adaptive lock strategy metadata
-    const bookingExpiresAt = new Date(Date.now() + config.booking.hardLockTimeout * 1000);
-    
-    const bookingResult = await client.query(
-      `INSERT INTO bookings (user_id, event_id, total_amount, status, booking_expires_at, lock_strategy, active_connections_at_booking_time, lock_switch_reason, payment_url)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       RETURNING *`,
-      [userId, eventId, totalAmount, 'PENDING', bookingExpiresAt, lockStrategy, activeConnections, 'Adaptive threshold decision', null]
-    );
-    
-    const booking = bookingResult.rows[0];
-
-    // Link seats to booking
-    for (const seat of seatsResult.rows) {
-      await client.query(
-        'INSERT INTO booking_seats (booking_id, seat_id, price) VALUES ($1, $2, $3)',
-        [booking.id, seat.id, seat.price]
-      );
+      lockWaitTimeMs = Date.now() - redisStart;
     }
 
-    // 2. NEW: Generate the Polar Payment Link
-    const paymentUrl = await initiatePayment(
-      booking.id, 
-      userId,
-      null, // Email handled inside initiatePayment
-      booking.total_amount
-    );
+    // 4. DATABASE TRANSACTION (POSTGRES / SUPABASE IS FINAL SOURCE OF TRUTH)
+    const dbStart = Date.now();
+    const result = await transaction(async (client) => {
+      // Set short statement timeout under contention to fail fast and prevent pool starvation
+      const timeoutMs = lockStrategy === 'HARD' ? 2000 : 5000;
+      await client.query(`SET LOCAL statement_timeout TO ${timeoutMs}`);
 
-    // Update booking with payment URL
-    await client.query(
-      'UPDATE bookings SET payment_url = $1 WHERE id = $2',
-      [paymentUrl, booking.id]
-    );
-    
-    return {
-      ...booking,
-      paymentUrl,
-      seats: seatsResult.rows,
-      expiresIn: config.booking.hardLockTimeout,
-      lockStrategy,
-      activeConnections,
-    };
+      // Check event exists and is bookable
+      const eventResult = await client.query(
+        'SELECT id, title, start_date, status FROM events WHERE id = $1',
+        [eventId]
+      );
+      
+      if (eventResult.rows.length === 0) {
+        throw new AppError('Event not found', 404);
+      }
+      
+      const event = eventResult.rows[0];
+      
+      if (event.status !== 'PUBLISHED') {
+        throw new AppError('Event is not available for booking', 400);
+      }
+      
+      if (new Date(event.start_date) < new Date()) {
+        throw new AppError('Cannot book tickets for past events', 400);
+      }
+      
+      // Check seats availability and lock them
+      for (const seatId of seatIds) {
+        let seatResult;
+        try {
+          // NOWAIT makes conflicting attempts fail immediately with 409
+          seatResult = await client.query(
+            'SELECT id, status, seat_number FROM seats WHERE id = $1 AND event_id = $2 FOR UPDATE NOWAIT',
+            [seatId, eventId]
+          );
+        } catch (err) {
+          if (err.code === '55P03') {
+            throw new AppError('One or more seats are already being booked', 409);
+          }
+          throw err;
+        }
+        
+        if (seatResult.rows.length === 0) {
+          throw new AppError('Invalid seat selection', 400);
+        }
+        
+        const seat = seatResult.rows[0];
+        
+        if (seat.status !== 'AVAILABLE') {
+          throw new AppError(`Seat ${seat.seat_number} is not available`, 409);
+        }
+        
+        // Soft lock in DB (atomic state transition)
+        const updateRes = await client.query(
+          `UPDATE seats 
+           SET status = 'SOFT_LOCKED', locked_by = $1, locked_at = NOW() 
+           WHERE id = $2 AND status = 'AVAILABLE'
+           RETURNING id`,
+          [userId, seatId]
+        );
+
+        if (updateRes.rowCount === 0) {
+          throw new AppError(`Seat ${seat.seat_number} was just reserved by another user`, 409);
+        }
+        
+        // Also ensure Redis lock is updated/backed
+        setSeatLock(seatId, userId, config.booking.softLockTimeout).catch(() => {});
+      }
+      
+      dbLockAcquired = true;
+
+      // Calculate total amount
+      const seatsResult = await client.query(
+        `SELECT s.id, sc.price 
+         FROM seats s
+         JOIN seat_categories sc ON s.seat_category_id = sc.id
+         WHERE s.id = ANY($1)`,
+        [seatIds]
+      );
+      
+      const totalAmount = seatsResult.rows.reduce((sum, seat) => sum + parseFloat(seat.price), 0);
+      const bookingExpiresAt = new Date(Date.now() + config.booking.hardLockTimeout * 1000);
+      
+      const bookingResult = await client.query(
+        `INSERT INTO bookings (user_id, event_id, total_amount, status, booking_expires_at, lock_strategy, active_connections_at_booking_time, lock_switch_reason, payment_url, intent_score_at_booking)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING *`,
+        [
+          userId,
+          eventId,
+          totalAmount,
+          'PENDING',
+          bookingExpiresAt,
+          lockStrategy,
+          activeConnections,
+          `Contention: ${contentionLevel} (Demand=${eventDemand}, Concurrency=${activeConnections})`,
+          null,
+          riskResult.riskScore
+        ]
+      );
+      
+      const booking = bookingResult.rows[0];
+
+      // Link seats to booking
+      for (const seat of seatsResult.rows) {
+        await client.query(
+          'INSERT INTO booking_seats (booking_id, seat_id, price) VALUES ($1, $2, $3)',
+          [booking.id, seat.id, seat.price]
+        );
+      }
+
+      // Generate Polar Payment Link
+      const paymentUrl = await initiatePayment(
+        booking.id, 
+        userId,
+        null,
+        booking.total_amount
+      );
+
+      await client.query(
+        'UPDATE bookings SET payment_url = $1 WHERE id = $2',
+        [paymentUrl, booking.id]
+      );
+      
+      return {
+        ...booking,
+        paymentUrl,
+        seats: seatsResult.rows,
+        expiresIn: config.booking.hardLockTimeout,
+        lockStrategy,
+        contentionLevel,
+        activeConnections,
+        eventDemand,
+      };
     });
+
+    const totalLatency = Date.now() - startTime;
+
+    // Record runtime research metrics for experimental comparison
+    const { recordLockingMetric } = await import('./adaptiveController.js');
+    await recordLockingMetric({
+      eventId,
+      userId,
+      seatIds,
+      strategy: lockStrategy,
+      contentionLevel,
+      contentionScore,
+      eventDemand,
+      activeConnections,
+      redisLockResult: redisLockAcquired,
+      dbLockResult: true,
+      lockWaitTimeMs,
+      bookingLatencyMs: totalLatency,
+      status: 'SUCCESS',
+      riskScore: riskResult.riskScore,
+    });
+
+    return result;
+  } catch (err) {
+    // Clean up any acquired Redis locks if DB or subsequent operation fails
+    if (acquiredRedisSeats.length > 0) {
+      const { removeSeatLock } = await import('../../config/redis.js');
+      await Promise.allSettled(acquiredRedisSeats.map((sid) => removeSeatLock(sid)));
+    }
+
+    // Record failure metric for research evaluation
+    const { recordLockingMetric } = await import('./adaptiveController.js');
+    await recordLockingMetric({
+      eventId,
+      userId,
+      seatIds,
+      strategy: lockStrategy,
+      contentionLevel,
+      contentionScore,
+      eventDemand,
+      activeConnections,
+      redisLockResult: redisLockAcquired,
+      dbLockResult: dbLockAcquired,
+      lockWaitTimeMs,
+      bookingLatencyMs: Date.now() - startTime,
+      status: 'FAILED',
+      errorMessage: err.message,
+      riskScore: riskResult.riskScore,
+    }).catch(() => {});
+
+    throw err;
   } finally {
-    // Decrement active connections when reservation completes (success or failure)
     await decrementActiveConnections();
   }
 };

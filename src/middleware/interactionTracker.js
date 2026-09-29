@@ -10,10 +10,10 @@ export const interactionTracker = (req, res, next) => {
     const sessionId = req.sessionId || null;
 
     const supported = ['PAN','HOVER','CART','CLICK','VIEW'];
-    const action = (req.body.action || req.query.action || '').toUpperCase();
+    const action = (req.body?.action || req.query?.action || '').toUpperCase();
     if (!action || !supported.includes(action)) return next();
 
-    const eventId = req.body.eventId || req.params.id || req.query.eventId;
+    const eventId = req.body?.eventId || req.params?.id || req.query?.eventId;
     if (!eventId) return next();
 
     const payload = {
@@ -34,9 +34,10 @@ export const interactionTracker = (req, res, next) => {
     notificationQueue.add('interaction:event', payload).catch(err => {
       console.error('interaction enqueue failed', err?.message || err);
     });
+
+    return next();
   } catch (err) {
     console.error('interactionTracker error', err?.message || err);
-  } finally {
     return next();
   }
 };

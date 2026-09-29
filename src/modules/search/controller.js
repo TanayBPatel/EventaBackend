@@ -2,12 +2,15 @@ import * as searchService from './service.js';
 
 export const searchEvents = async (req, res, next) => {
   try {
-    const { q = '', city, category, limit = 20, offset = 0 } = req.query;
+    const rawQuery = req.query.q || req.query.query || '';
+    const q = typeof rawQuery === 'string' ? rawQuery.trim() : '';
+    const { city, category, limit = 20, offset = 0 } = req.query;
     const userId = req.user?.id || null;
-    const sessionId = req.sessionId || null;
+    const sessionId = req.sessionId || req.headers['x-session-id'] || req.query.sessionId || null;
     
     const results = await searchService.searchEvents({
       query: q,
+      q,
       city,
       category,
       limit: parseInt(limit),

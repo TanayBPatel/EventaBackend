@@ -26,14 +26,40 @@ export const setSeatLock = async (seatId, userId, ttl) => {
   await redisClient.set(key, userId, 'EX', ttl);
 };
 
+/**
+ * Atomic non-blocking Redis distributed lock acquisition
+ * Returns true if lock was acquired, false if already held by another user
+ */
+export const acquireSeatLockNX = async (seatId, userId, ttlSeconds = 30) => {
+  try {
+    if (redisClient.status !== 'ready') return null; // Redis unavailable
+    const key = `seat:lock:${seatId}`;
+    const result = await redisClient.set(key, userId, 'EX', ttlSeconds, 'NX');
+    return result === 'OK';
+  } catch (err) {
+    console.error('acquireSeatLockNX error:', err?.message || err);
+    return null; // fallback signal
+  }
+};
+
 export const getSeatLock = async (seatId) => {
-  const key = `seat:lock:${seatId}`;
-  return await redisClient.get(key);
+  try {
+    if (redisClient.status !== 'ready') return null;
+    const key = `seat:lock:${seatId}`;
+    return await redisClient.get(key);
+  } catch (err) {
+    return null;
+  }
 };
 
 export const removeSeatLock = async (seatId) => {
-  const key = `seat:lock:${seatId}`;
-  await redisClient.del(key);
+  try {
+    if (redisClient.status !== 'ready') return;
+    const key = `seat:lock:${seatId}`;
+    await redisClient.del(key);
+  } catch (err) {
+    console.error('removeSeatLock error:', err?.message || err);
+  }
 };
 
 export const extendSeatLock = async (seatId, ttl) => {

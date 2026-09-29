@@ -38,18 +38,31 @@ export const getTicketById = async (ticketId, userId) => {
     throw new AppError('Ticket not found', 404);
   }
   
-  return result.rows[0];
+  const ticket = result.rows[0];
+  const now = new Date();
+  const eventEnd = ticket.end_date 
+    ? new Date(ticket.end_date) 
+    : (ticket.start_date ? new Date(new Date(ticket.start_date).getTime() + 4 * 3600 * 1000) : null);
+
+  if (ticket.status === 'ACTIVE' || ticket.status === 'LOCKED') {
+    if (eventEnd && now > eventEnd) {
+      ticket.status = 'EXPIRED';
+    }
+  }
+  ticket.is_expired = ticket.status === 'EXPIRED';
+
+  return ticket;
 };
 
 export const getUserTickets = async (userId, filters) => {
   if (!isDbAvailable()) {
     throw new AppError('Database currently unavailable', 503);
   }
-  const { status, page, limit } = filters;
+  const { status, page = 1, limit = 20 } = filters;
   
   let query = `
     SELECT t.*, 
-           e.title as event_title, e.venue, e.start_date, e.banner_image,
+           e.title as event_title, e.venue, e.start_date, e.end_date, e.banner_image,
            s.seat_number, s.section,
            c.name as category_name
     FROM tickets t
@@ -75,8 +88,26 @@ export const getUserTickets = async (userId, filters) => {
   
   const result = await pool.query(query, values);
   
+  const now = new Date();
+  const tickets = result.rows.map(t => {
+    const eventEnd = t.end_date 
+      ? new Date(t.end_date) 
+      : (t.start_date ? new Date(new Date(t.start_date).getTime() + 4 * 3600 * 1000) : null);
+    let effectiveStatus = t.status;
+    if (t.status === 'ACTIVE' || t.status === 'LOCKED') {
+      if (eventEnd && now > eventEnd) {
+        effectiveStatus = 'EXPIRED';
+      }
+    }
+    return {
+      ...t,
+      status: effectiveStatus,
+      is_expired: effectiveStatus === 'EXPIRED',
+    };
+  });
+
   return {
-    tickets: result.rows,
+    tickets,
     pagination: {
       page,
       limit,
@@ -87,17 +118,24 @@ export const getUserTickets = async (userId, filters) => {
 export const getTicketQRCode = async (ticketId, userId) => {
   await ensureTicketTotpColumns();
   if (!isDbAvailable()) {
-    // Return a graceful error when DB unavailable
     throw new AppError('Database currently unavailable', 503);
   }
   const ticket = await getTicketById(ticketId, userId);
   
+  const now = new Date();
+  const eventEnd = ticket.end_date 
+    ? new Date(ticket.end_date) 
+    : (ticket.start_date ? new Date(new Date(ticket.start_date).getTime() + 4 * 3600 * 1000) : null);
+
+  if (ticket.status === 'EXPIRED' || (eventEnd && now > eventEnd)) {
+    throw new AppError('This event has already ended. Ticket is expired and cannot be accessed for entry.', 400);
+  }
+
   // Check if ticket is locked (QR available)
   if (!ticket.is_locked) {
     // Check if event is within 24 hours
     const eventStartDate = new Date(ticket.start_date);
     const lockTime = subHours(eventStartDate, 24);
-    const now = new Date();
     
     if (now < lockTime) {
       throw new AppError('QR code will be available 24 hours before the event', 403);
@@ -116,7 +154,7 @@ export const getTicketQRCode = async (ticketId, userId) => {
     
     return {
       qrCode: qr.dataURL,
-      qrToken: qr.token, // Exposing token for testing
+      qrToken: qr.token,
       sharedSecretSeed,
       ticketNumber: ticket.ticket_number,
       eventTitle: ticket.event_title,
@@ -131,7 +169,7 @@ export const getTicketQRCode = async (ticketId, userId) => {
   
   return {
     qrCode: ticket.qr_code,
-    qrToken: ticket.qr_payload, // Exposing token for testing
+    qrToken: ticket.qr_payload,
     ticketNumber: ticket.ticket_number,
     eventTitle: ticket.event_title,
     seatNumber: ticket.seat_number,
@@ -145,6 +183,15 @@ export const getTicketTimeSlicedQR = async (ticketId, userId) => {
   }
 
   let ticket = await getTicketById(ticketId, userId);
+
+  const now = new Date();
+  const eventEnd = ticket.end_date 
+    ? new Date(ticket.end_date) 
+    : (ticket.start_date ? new Date(new Date(ticket.start_date).getTime() + 4 * 3600 * 1000) : null);
+
+  if (ticket.status === 'EXPIRED' || (eventEnd && now > eventEnd)) {
+    throw new AppError('This event has already ended. Ticket is expired and cannot be accessed for entry.', 400);
+  }
 
   if (!ticket.is_locked) {
     await getTicketQRCode(ticketId, userId);

@@ -8,24 +8,33 @@ import { scheduleTicketLockNotification } from '../queue/controller.js';
 
 const lockTickets = async () => {
   try {
-    console.log('🔒 Running ticket lock job...');
+    console.log('🔒 Running ticket lifecycle job (locking & expiration)...');
     
-    // Get events starting in 24 hours
-    const lockTime = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    const lockTimeEnd = new Date(Date.now() + 24 * 60 * 60 * 1000 + 5 * 60 * 1000); // 5 min window
-    
+    // 1. Expire active/locked tickets for events that have ended
+    const expiredResult = await pool.query(
+      `UPDATE tickets t
+       SET status = 'EXPIRED'
+       FROM events e
+       WHERE t.event_id = e.id
+         AND t.status IN ('ACTIVE', 'LOCKED')
+         AND (e.end_date < NOW() OR (e.end_date IS NULL AND e.start_date < NOW() - INTERVAL '4 hours'))
+       RETURNING t.id`
+    );
+    if (expiredResult.rowCount > 0) {
+      console.log(`⏰ Transitioned ${expiredResult.rowCount} historical tickets to EXPIRED`);
+    }
+
+    // 2. Get events starting within next 24 hours that haven't ended yet
     const eventsResult = await pool.query(
       `SELECT id, title, start_date 
        FROM events 
-       WHERE start_date BETWEEN $1 AND $2 
-       AND status = 'PUBLISHED'`,
-      [lockTime, lockTimeEnd]
+       WHERE start_date <= NOW() + INTERVAL '24 hours'
+         AND (end_date >= NOW() OR (end_date IS NULL AND start_date >= NOW() - INTERVAL '4 hours'))
+         AND status = 'PUBLISHED'`
     );
     
     for (const event of eventsResult.rows) {
-      console.log(`Processing event: ${event.title}`);
-      
-      // Get all active tickets for this event
+      // Get all active tickets for this event needing locking
       const ticketsResult = await pool.query(
         `SELECT t.*, u.email, u.name as user_name
          FROM tickets t
@@ -50,7 +59,7 @@ const lockTickets = async () => {
             [qr.dataURL, qr.token, sharedSecretSeed, ticket.id]
           );
           
-          // Create notification via queue (replaces direct createNotification)
+          // Create notification via queue
           await scheduleTicketLockNotification({
             userId: ticket.user_id,
             ticketId: ticket.id,
@@ -74,13 +83,11 @@ const lockTickets = async () => {
          ) AND status = 'PENDING'`,
         [event.id]
       );
-      
-      console.log(`✅ Processed event: ${event.title}`);
     }
     
-    console.log('✅ Ticket lock job completed');
+    console.log('✅ Ticket lifecycle job completed');
   } catch (error) {
-    console.error(' Ticket lock job error:', error);
+    console.error('❌ Ticket lock job error:', error);
   }
 };
 

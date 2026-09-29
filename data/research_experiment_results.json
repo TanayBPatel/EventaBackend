@@ -1,0 +1,262 @@
+{
+  "metadata": {
+    "experimentId": "EXP-BENCHMARK-1790659419000",
+    "generatedAt": "2026-09-29T05:23:39.001Z",
+    "monteCarloRuns": 20,
+    "totalSubjects": 27,
+    "subjectsBreakdown": {
+      "profileA_Human": 10,
+      "profileB_SimpleBot": 5,
+      "profileC_CoordinatedScalper": 6,
+      "profileD_StealthBot": 6
+    },
+    "researchQuestion": "Can temporal behavioral graphs identify coordinated ticket-scalping activity more effectively than conventional rate-based bot detection while maintaining a low false-positive rate for legitimate users?"
+  },
+  "baselinesComparison": {
+    "rate": {
+      "precision": {
+        "mean": 1,
+        "std": 0
+      },
+      "recall": {
+        "mean": 0.6470588235294117,
+        "std": 1.1390647892519134e-16
+      },
+      "f1": {
+        "mean": 0.785714285714286,
+        "std": 2.278129578503827e-16
+      },
+      "fpr": {
+        "mean": 0,
+        "std": 0
+      },
+      "latencyMs": {
+        "mean": 0.11339314814818122,
+        "std": 0.05846374851078246
+      }
+    },
+    "nonGraph": {
+      "precision": {
+        "mean": 1,
+        "std": 0
+      },
+      "recall": {
+        "mean": 0.6470588235294117,
+        "std": 1.1390647892519134e-16
+      },
+      "f1": {
+        "mean": 0.785714285714286,
+        "std": 2.278129578503827e-16
+      },
+      "fpr": {
+        "mean": 0,
+        "std": 0
+      },
+      "latencyMs": {
+        "mean": 0.2370411111111092,
+        "std": 0.1263780493800111
+      }
+    },
+    "proposed": {
+      "precision": {
+        "mean": 1,
+        "std": 0
+      },
+      "recall": {
+        "mean": 1,
+        "std": 0
+      },
+      "f1": {
+        "mean": 1,
+        "std": 0
+      },
+      "fpr": {
+        "mean": 0,
+        "std": 0
+      },
+      "latencyMs": {
+        "mean": 0.2082707407407202,
+        "std": 0.0849597784616578
+      }
+    }
+  },
+  "adversarialProfilesBreakdown": {
+    "rate": {
+      "humanFPR": 0,
+      "simpleBotRecall": 1,
+      "scalperRecall": 1,
+      "stealthBotRecall": 0
+    },
+    "nonGraph": {
+      "humanFPR": 0,
+      "simpleBotRecall": 1,
+      "scalperRecall": 1,
+      "stealthBotRecall": 0
+    },
+    "proposed": {
+      "humanFPR": 0,
+      "simpleBotRecall": 1,
+      "scalperRecall": 1,
+      "stealthBotRecall": 1
+    }
+  },
+  "ablationStudy": {
+    "TEMPORAL_ONLY": {
+      "precision": {
+        "mean": 1,
+        "std": 0
+      },
+      "recall": {
+        "mean": 0.6470588235294117,
+        "std": 1.1390647892519134e-16
+      },
+      "f1": {
+        "mean": 0.785714285714286,
+        "std": 2.278129578503827e-16
+      },
+      "fpr": {
+        "mean": 0,
+        "std": 0
+      },
+      "latencyMs": {
+        "mean": 0.20813888888889132,
+        "std": 0.09767741116668782
+      }
+    },
+    "BEHAVIORAL_RATE_ONLY": {
+      "precision": {
+        "mean": 1,
+        "std": 0
+      },
+      "recall": {
+        "mean": 0.6470588235294117,
+        "std": 1.1390647892519134e-16
+      },
+      "f1": {
+        "mean": 0.785714285714286,
+        "std": 2.278129578503827e-16
+      },
+      "fpr": {
+        "mean": 0,
+        "std": 0
+      },
+      "latencyMs": {
+        "mean": 0.21989092592592635,
+        "std": 0.16985926800435358
+      }
+    },
+    "GRAPH_ONLY": {
+      "precision": {
+        "mean": 1,
+        "std": 0
+      },
+      "recall": {
+        "mean": 0.7058823529411762,
+        "std": 3.4171943677557405e-16
+      },
+      "f1": {
+        "mean": 0.8275862068965518,
+        "std": 1.1390647892519134e-16
+      },
+      "fpr": {
+        "mean": 0,
+        "std": 0
+      },
+      "latencyMs": {
+        "mean": 0.18995240740742633,
+        "std": 0.12103854791153841
+      }
+    },
+    "TEMPORAL_BEHAVIORAL": {
+      "precision": {
+        "mean": 1,
+        "std": 0
+      },
+      "recall": {
+        "mean": 0.6470588235294117,
+        "std": 1.1390647892519134e-16
+      },
+      "f1": {
+        "mean": 0.785714285714286,
+        "std": 2.278129578503827e-16
+      },
+      "fpr": {
+        "mean": 0,
+        "std": 0
+      },
+      "latencyMs": {
+        "mean": 0.15416166666668016,
+        "std": 0.04698445873025817
+      }
+    },
+    "FULL_PROPOSED": {
+      "precision": {
+        "mean": 1,
+        "std": 0
+      },
+      "recall": {
+        "mean": 1,
+        "std": 0
+      },
+      "f1": {
+        "mean": 1,
+        "std": 0
+      },
+      "fpr": {
+        "mean": 0,
+        "std": 0
+      },
+      "latencyMs": {
+        "mean": 0.17389629629630726,
+        "std": 0.06850756933749841
+      }
+    }
+  },
+  "thresholdSensitivity": {
+    "0.5": {
+      "precision": 1,
+      "recall": 1,
+      "fpr": 0
+    },
+    "0.6": {
+      "precision": 1,
+      "recall": 1,
+      "fpr": 0
+    },
+    "0.7": {
+      "precision": 1,
+      "recall": 1,
+      "fpr": 0
+    },
+    "0.75": {
+      "precision": 1,
+      "recall": 1,
+      "fpr": 0
+    },
+    "0.8": {
+      "precision": 1,
+      "recall": 1,
+      "fpr": 0
+    },
+    "0.85": {
+      "precision": 1,
+      "recall": 1,
+      "fpr": 0
+    },
+    "0.9": {
+      "precision": 1,
+      "recall": 1,
+      "fpr": 0
+    },
+    "0.95": {
+      "precision": 1,
+      "recall": 1,
+      "fpr": 0
+    }
+  },
+  "conclusions": {
+    "graphContribution": "Graph topology and Synchronized Intent Score (S_is) elevated detection recall on Profile D (Stealth Scalpers) by capturing resource convergence that evades raw velocity limiters.",
+    "optimalThreshold": 0.8,
+    "legitimateUserImpactFPR": 0
+  }
+}

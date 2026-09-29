@@ -54,6 +54,100 @@ const migrations = [
     available_seats INT,
     created_at TIMESTAMP DEFAULT NOW()
   )`,
+
+  // ── Pillar 2 (PCCD) Research Schema ──
+  `CREATE TABLE IF NOT EXISTS p2_runs (
+    run_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID,
+    name VARCHAR(150),
+    data_origin_mix VARCHAR(100),
+    config_json JSONB,
+    git_commit VARCHAR(40),
+    seed BIGINT,
+    created_at TIMESTAMP DEFAULT NOW()
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS p2_actions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    run_id UUID REFERENCES p2_runs(run_id) ON DELETE CASCADE,
+    event_id UUID NOT NULL,
+    account_id UUID NOT NULL,
+    session_id UUID,
+    server_ts_ms BIGINT NOT NULL,
+    t_rel_ms BIGINT NOT NULL,
+    action_type VARCHAR(50) NOT NULL,
+    resource_id VARCHAR(100),
+    section_id VARCHAR(100),
+    ip_hash VARCHAR(64),
+    data_origin VARCHAR(30) NOT NULL,
+    metadata JSONB,
+    created_at TIMESTAMP DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_p2_actions_lookup ON p2_actions(run_id, event_id, t_rel_ms)`,
+  `CREATE INDEX IF NOT EXISTS idx_p2_actions_account ON p2_actions(run_id, account_id)`,
+
+  `CREATE TABLE IF NOT EXISTS p2_pair_evidence (
+    run_id UUID REFERENCES p2_runs(run_id) ON DELETE CASCADE,
+    event_id UUID NOT NULL,
+    account_u UUID NOT NULL,
+    account_v UUID NOT NULL,
+    n_trials INT NOT NULL DEFAULT 0,
+    n_hits INT NOT NULL DEFAULT 0,
+    ln_e NUMERIC(10, 4) NOT NULL DEFAULT 0,
+    top_hits_json JSONB,
+    updated_at TIMESTAMP DEFAULT NOW(),
+    PRIMARY KEY (run_id, event_id, account_u, account_v)
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS p2_alarms (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    run_id UUID REFERENCES p2_runs(run_id) ON DELETE CASCADE,
+    event_id UUID NOT NULL,
+    account_id UUID NOT NULL,
+    t_det_ms BIGINT NOT NULL,
+    ln_e_coord NUMERIC(10, 4) NOT NULL,
+    p_ind NUMERIC(6, 4),
+    top_pairs_json JSONB,
+    group_id UUID,
+    created_at TIMESTAMP DEFAULT NOW()
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS p2_evidence_trace (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    run_id UUID REFERENCES p2_runs(run_id) ON DELETE CASCADE,
+    event_id UUID NOT NULL,
+    account_id UUID NOT NULL,
+    t_rel_ms BIGINT NOT NULL,
+    ln_e_coord NUMERIC(10, 4) NOT NULL,
+    action_type VARCHAR(50),
+    created_at TIMESTAMP DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_p2_trace_account ON p2_evidence_trace(run_id, event_id, account_id, t_rel_ms)`,
+
+  `CREATE TABLE IF NOT EXISTS p2_outcomes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    run_id UUID REFERENCES p2_runs(run_id) ON DELETE CASCADE,
+    account_id UUID NOT NULL,
+    event_id UUID,
+    t_acq_ms BIGINT,
+    enforcement_level VARCHAR(20) NOT NULL DEFAULT 'L0_ALLOW',
+    blocked BOOLEAN NOT NULL DEFAULT FALSE,
+    seats_requested INT DEFAULT 0,
+    seats_denied INT DEFAULT 0,
+    reasons JSONB,
+    created_at TIMESTAMP DEFAULT NOW()
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS p2_labels (
+    run_id UUID REFERENCES p2_runs(run_id) ON DELETE CASCADE,
+    account_id UUID NOT NULL,
+    label VARCHAR(20) NOT NULL,
+    group_id UUID,
+    attacker_class VARCHAR(50),
+    params_json JSONB,
+    created_at TIMESTAMP DEFAULT NOW(),
+    PRIMARY KEY (run_id, account_id)
+  )`,
 ];
 
 async function migrate() {

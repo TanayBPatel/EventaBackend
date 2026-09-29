@@ -24,8 +24,18 @@ export const reserveSeats = async (req, res, next) => {
     const userId = req.user.id;
     const userEmail = req.user.email; // Ensure your auth middleware passes email
     
-    // 1. Create the booking and generate payment URL in service
-    const result = await bookingsService.reserveSeats(userId, eventId, seatIds);
+    // Extract IP and UA hashes for in-path bot/scalper behavioral evaluation
+    const crypto = await import('crypto');
+    const clientIp = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || req.ip || 'unknown';
+    const userAgent = req.headers['user-agent'] || 'unknown';
+    const ipHash = crypto.createHash('sha256').update(String(clientIp)).digest('hex').slice(0, 16);
+    const userAgentHash = crypto.createHash('sha256').update(String(userAgent)).digest('hex').slice(0, 16);
+
+    // 1. Create the booking with adaptive locking and bot-gate verification
+    const result = await bookingsService.reserveSeats(userId, eventId, seatIds, {
+      ipHash,
+      userAgentHash,
+    });
     
     await logAudit(userId, 'SEATS_RESERVED', 'booking', result.id, { seatIds });
     

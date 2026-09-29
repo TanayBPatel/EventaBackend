@@ -14,6 +14,11 @@
     "verify:bot-detection": "node src/scripts/verifyBotDetection.js",
     "demo:final": "node src/scripts/generateFinalDemo.js",
     "db:reset-seed": "node src/scripts/masterSeed.js",
+    "demo:professor": "node scripts/seed_bot_research_demo.js",
+    "demo:professor-reset": "node scripts/reset_bot_research_demo.js",
+    "demo:pccd": "node scripts/seed_pccd_demo.js",
+    "test:pccd": "node tests/test_pccd_engine.js",
+    "benchmark:pccd": "node tests/pccd_research_validation.js",
     "jobs:seats": "node src/jobs/seatReleaser.js",
     "jobs:tickets": "node src/jobs/ticketLocker.js",
     "jobs:notifications": "node src/jobs/notificationSender.js"

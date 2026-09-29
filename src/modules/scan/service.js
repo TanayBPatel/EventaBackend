@@ -29,6 +29,20 @@ const checkTicketStatus = (ticket) => {
     };
   }
 
+  // Check event expiration / lifecycle
+  const now = new Date();
+  const eventEnd = ticket.end_date 
+    ? new Date(ticket.end_date) 
+    : (ticket.start_date ? new Date(new Date(ticket.start_date).getTime() + 4 * 3600 * 1000) : null);
+
+  if (ticket.status === 'EXPIRED' || (eventEnd && now > eventEnd)) {
+    return {
+      valid: false,
+      reason: 'EXPIRED',
+      message: 'Event has ended. Ticket is expired and cannot be used for admission.',
+    };
+  }
+
   if (!ticket.is_locked) {
     return {
       valid: false,
@@ -44,18 +58,20 @@ const getTicketStateForValidation = async (qrPayload, eventId) => {
   if (qrPayload.includes(':')) {
     const [ticketId] = qrPayload.split(':');
     const result = await pool.query(
-      `SELECT id, status, used_at
-       FROM tickets
-       WHERE id = $1 AND event_id = $2`,
+      `SELECT t.id, t.status, t.used_at, e.start_date, e.end_date
+       FROM tickets t
+       JOIN events e ON t.event_id = e.id
+       WHERE t.id = $1 AND t.event_id = $2`,
       [ticketId, eventId]
     );
     return result.rows[0] || null;
   }
 
   const result = await pool.query(
-    `SELECT id, status, used_at
-     FROM tickets
-     WHERE qr_payload = $1 AND event_id = $2`,
+    `SELECT t.id, t.status, t.used_at, e.start_date, e.end_date
+     FROM tickets t
+     JOIN events e ON t.event_id = e.id
+     WHERE t.qr_payload = $1 AND t.event_id = $2`,
     [qrPayload, eventId]
   );
   return result.rows[0] || null;
@@ -68,7 +84,7 @@ export const validateOfflineMode = async (ticketId, providedTotp, eventId) => {
     `SELECT t.*, 
             u.name as user_name, u.email as user_email,
             s.seat_number, s.section,
-            e.title as event_title, e.start_date
+            e.title as event_title, e.start_date, e.end_date
      FROM tickets t
      JOIN users u ON t.user_id = u.id
      JOIN seats s ON t.seat_id = s.id
@@ -83,7 +99,7 @@ export const validateOfflineMode = async (ticketId, providedTotp, eventId) => {
 
   const ticket = ticketResult.rows[0];
 
-  // Anti-fraud: check USED status FIRST
+  // Anti-fraud: check USED and EXPIRED status FIRST
   const statusCheck = checkTicketStatus(ticket);
   if (statusCheck) return statusCheck;
 
@@ -126,7 +142,7 @@ export const validateOnlineMode = async (qrToken, eventId) => {
     `SELECT t.*, 
             u.name as user_name, u.email as user_email,
             s.seat_number, s.section,
-            e.title as event_title, e.start_date
+            e.title as event_title, e.start_date, e.end_date
      FROM tickets t
      JOIN users u ON t.user_id = u.id
      JOIN seats s ON t.seat_id = s.id
@@ -141,7 +157,7 @@ export const validateOnlineMode = async (qrToken, eventId) => {
 
   const ticket = ticketResult.rows[0];
 
-  // Anti-fraud: check USED status FIRST
+  // Anti-fraud: check USED and EXPIRED status FIRST
   const statusCheck = checkTicketStatus(ticket);
   if (statusCheck) return statusCheck;
 
@@ -166,10 +182,19 @@ export const validateQRCode = async (qrPayload, eventId, scannerId) => {
     throw new AppError('qrPayload and eventId required', 400);
   }
 
-  // Hard gate: reject previously used tickets before any token/TOTP validation.
+  // Hard gate: reject previously used or expired tickets before token/TOTP validation
   const ticketState = await getTicketStateForValidation(qrPayload, eventId);
   if (ticketState?.status === 'USED') {
     throw new AppError('ENTRY REJECTED: TICKET ALREADY SCANNED', 403);
+  }
+
+  const now = new Date();
+  const eventEnd = ticketState?.end_date 
+    ? new Date(ticketState.end_date) 
+    : (ticketState?.start_date ? new Date(new Date(ticketState.start_date).getTime() + 4 * 3600 * 1000) : null);
+
+  if (ticketState?.status === 'EXPIRED' || (eventEnd && now > eventEnd)) {
+    throw new AppError('ENTRY REJECTED: TICKET EXPIRED (EVENT ENDED)', 403);
   }
 
   // Detect format: "ticketId:totp" = offline, else token = online
@@ -183,6 +208,23 @@ export const validateQRCode = async (qrPayload, eventId, scannerId) => {
 
 export const markTicketAsUsed = async (qrPayload, eventId, scannerId) => {
   return await transaction(async (client) => {
+    // Verify event is not in the past
+    const eventCheck = await client.query(
+      `SELECT title, start_date, end_date FROM events WHERE id = $1`,
+      [eventId]
+    );
+    if (eventCheck.rows.length === 0) {
+      throw new AppError('Event not found', 404);
+    }
+    const evt = eventCheck.rows[0];
+    const now = new Date();
+    const evtEnd = evt.end_date 
+      ? new Date(evt.end_date) 
+      : (evt.start_date ? new Date(new Date(evt.start_date).getTime() + 4 * 3600 * 1000) : null);
+    if (evtEnd && now > evtEnd) {
+      throw new AppError('Event has ended. Ticket is expired and cannot be admitted.', 400);
+    }
+
     let query, params;
 
     // Detect format: "ticketId:totp" = offline, else token = online
@@ -197,7 +239,7 @@ export const markTicketAsUsed = async (qrPayload, eventId, scannerId) => {
        WHERE
          id = $1
          AND event_id = $3
-         AND status = 'ACTIVE'
+         AND status IN ('ACTIVE', 'LOCKED')
          AND is_locked = true
        RETURNING
          id, booking_id, user_id, event_id, seat_id`;
@@ -212,7 +254,7 @@ export const markTicketAsUsed = async (qrPayload, eventId, scannerId) => {
        WHERE
          qr_payload = $1
          AND event_id = $3
-         AND status = 'ACTIVE'
+         AND status IN ('ACTIVE', 'LOCKED')
          AND is_locked = true
        RETURNING
          id, booking_id, user_id, event_id, seat_id`;

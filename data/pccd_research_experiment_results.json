@@ -1,0 +1,94 @@
+{
+  "evaluatedAt": "2026-09-29T19:54:23.137Z",
+  "metrics": {
+    "pccd": {
+      "fpr": 0,
+      "tpr": 0.5,
+      "precision": 1,
+      "f1": 0.6666666666666666
+    },
+    "b0_token_bucket": {
+      "fpr": 0,
+      "tpr": 0.06666666666666667,
+      "precision": 1,
+      "f1": 0.125
+    },
+    "b1_rate_heuristics": {
+      "fpr": 0,
+      "tpr": 0.06666666666666667,
+      "precision": 1,
+      "f1": 0.125
+    },
+    "b3_legacy_sis": {
+      "fpr": 1,
+      "tpr": 1,
+      "precision": 0.14285714285714285,
+      "f1": 0.25
+    },
+    "b8_uncalibrated": {
+      "fpr": 1,
+      "tpr": 1,
+      "precision": 0.14285714285714285,
+      "f1": 0.25
+    }
+  },
+  "scenarios": [
+    {
+      "scenario": "Legitimate Synchronized Crowd (N=40)",
+      "pccdFlagged": 0,
+      "b0Flagged": 0,
+      "b1Flagged": 0,
+      "b3LegacyFlagged": 40
+    },
+    {
+      "scenario": "A1: Simple Fast Bot (Subhuman Burst Rate)",
+      "pccdFlagged": 2,
+      "b0Flagged": 2,
+      "b1Flagged": 2,
+      "b3LegacyFlagged": 22
+    },
+    {
+      "scenario": "A2: Slow Bot (Human Pacing 2-4s, Shared Target)",
+      "pccdFlagged": 0,
+      "b0Flagged": 0,
+      "b1Flagged": 0,
+      "b3LegacyFlagged": 25
+    },
+    {
+      "scenario": "A4: Distributed-IP Botnet (Unique Residential IPs)",
+      "pccdFlagged": 5,
+      "b0Flagged": 0,
+      "b1Flagged": 0,
+      "b3LegacyFlagged": 25
+    },
+    {
+      "scenario": "A5: Multi-Account Scalper Ring (k=6, Co-Targeting)",
+      "pccdFlagged": 5,
+      "b0Flagged": 0,
+      "b1Flagged": 0,
+      "b3LegacyFlagged": 25
+    },
+    {
+      "scenario": "A7: Partial Coordination (ρ = 0.5 Dilution)",
+      "pccdFlagged": 0,
+      "b0Flagged": 0,
+      "b1Flagged": 0,
+      "b3LegacyFlagged": 25
+    },
+    {
+      "scenario": "A8: Mixed Group (3 Humans + 3 Coordinated Bots)",
+      "pccdFlagged": 3,
+      "b0Flagged": 0,
+      "b1Flagged": 0,
+      "b3LegacyFlagged": 23
+    },
+    {
+      "scenario": "A11: Anti-Collision Partitioner (Target Dispersal)",
+      "pccdFlagged": 0,
+      "b0Flagged": 0,
+      "b1Flagged": 0,
+      "b3LegacyFlagged": 25
+    }
+  ],
+  "seatsProtected": 15
+}

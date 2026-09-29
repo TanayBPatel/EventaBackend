@@ -57,19 +57,40 @@ export const getEventIdentifier = (event) => {
   return String(event.id || event.event_id || event.eventId || '');
 };
 
-export const rerankEvents = (events, sessionBoostMap, alpha = 50) => {
+export const rerankEvents = (events, sessionBoostMap, alpha = 0.25) => {
   if (!Array.isArray(events) || events.length === 0) return [];
+
+  // Effective alpha: cap excessive legacy values so session signals don't destroy relevance
+  const effectiveAlpha = typeof alpha === 'number' && alpha > 1 ? 0.35 : (alpha || 0.25);
 
   return events
     .map((event, index) => {
       const eventId = getEventIdentifier(event);
       const sessionBoost = eventId ? Number(sessionBoostMap.get(eventId) || 0) : 0;
-      const baseScore = Number(event._rankingScore || event.popularity || (events.length - index));
-      const finalScore = baseScore + alpha * sessionBoost;
+      
+      // Stage 1 base score: Engine ranking score (0 to 1), or normalized index/popularity
+      let baseScore;
+      if (typeof event._rankingScore === 'number' && !isNaN(event._rankingScore)) {
+        baseScore = event._rankingScore;
+      } else if (typeof event.base_score === 'number' && !isNaN(event.base_score)) {
+        baseScore = event.base_score;
+      } else if (typeof event.popularity === 'number' && event.popularity > 0) {
+        // Log-scale popularity to 0-1 range to avoid raw popularity obliterating relevance
+        baseScore = Math.min(1.0, Math.log10(event.popularity + 1) / 3.0);
+      } else {
+        baseScore = Math.max(0.1, 1.0 - (index / Math.max(events.length, 1)) * 0.8);
+      }
+
+      // Normalized bounded session boost: smoothly scaled to [0, 1)
+      const normalizedBoost = sessionBoost > 0 ? Math.tanh(sessionBoost) : 0;
+      
+      // Stage 2 score: Base relevance dominates; session boost provides controlled personalization
+      const finalScore = baseScore + effectiveAlpha * normalizedBoost;
 
       return {
         ...event,
         session_boost: Number(sessionBoost.toFixed(6)),
+        normalized_boost: Number(normalizedBoost.toFixed(6)),
         base_score: Number(baseScore.toFixed(6)),
         final_score: Number(finalScore.toFixed(6)),
       };
