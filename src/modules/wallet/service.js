@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { pool, transaction } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { scheduleWalletNotification } from '../../queue/controller.js';
@@ -225,8 +226,7 @@ export const initiateAddFunds = async (userId, userEmail, amount) => {
   const userResult = await pool.query('SELECT polar_customer_id FROM users WHERE id = $1', [userId]);
   const customerId = userResult.rows[0]?.polar_customer_id;
 
-  const { v4: uuidv4 } = await import('uuid');
-  const transactionId = uuidv4();
+  const transactionId = randomUUID();
 
   const checkoutParams = {
     products: [process.env.POLAR_PRODUCT_ID],

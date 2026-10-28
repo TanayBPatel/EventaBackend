@@ -325,8 +325,8 @@ export const reserveSeats = async (userIdOrOptions, eventIdParam, seatIdsParam, 
   }
 };
 
-export const confirmBooking = async (userId, bookingId, paymentId) => {
-  return await transaction(async (client) => {
+export const confirmBooking = async (userId, bookingId, paymentId, options = {}) => {
+  const result = await transaction(async (client) => {
     // Get booking
     // If userId is provided (user action), verify ownership. 
     // If null (webhook/system action), just find by ID.
@@ -357,24 +357,26 @@ export const confirmBooking = async (userId, bookingId, paymentId) => {
     // Idempotency check: If already confirmed, just return it
     if (booking.status === 'CONFIRMED') {
       console.log(`Booking ${bookingId} already confirmed. Skipping.`);
-      return { booking, idempotency: true };
+      return { booking, tickets: [], idempotency: true };
     }
     
     if (booking.status !== 'PENDING') {
       throw new AppError('Booking is not in pending state', 400);
     }
     
-    if (new Date(booking.booking_expires_at) < new Date()) {
+    if (new Date(booking.booking_expires_at) < new Date() && !options.allowExpired) {
       throw new AppError('Booking has expired', 400);
     }
     
     // Update booking
-    await client.query(
+    const updateResult = await client.query(
       `UPDATE bookings 
-       SET status = $1, payment_id = $2, payment_status = $3
-       WHERE id = $4`,
+       SET status = $1, payment_id = $2, payment_status = $3, updated_at = NOW()
+       WHERE id = $4
+       RETURNING *`,
       ['CONFIRMED', paymentId, 'COMPLETED', bookingId]
     );
+    const confirmedBooking = updateResult.rows[0];
     
     // Get booked seats
     const seatsResult = await client.query(
@@ -384,6 +386,20 @@ export const confirmBooking = async (userId, bookingId, paymentId) => {
        WHERE bs.booking_id = $1`,
       [bookingId]
     );
+    
+    if (seatsResult.rows.length === 0) {
+      throw new AppError('Booking has no seats to confirm', 400);
+    }
+    
+    const seatIds = seatsResult.rows.map((seat) => seat.id);
+    const alreadyTicketed = await client.query(
+      'SELECT seat_id FROM tickets WHERE seat_id = ANY($1::uuid[])',
+      [seatIds]
+    );
+    
+    if (alreadyTicketed.rows.length > 0) {
+      throw new AppError('One or more seats are already ticketed', 409);
+    }
     
     // Update seats to SOLD and create tickets
     const tickets = [];
@@ -416,34 +432,58 @@ export const confirmBooking = async (userId, bookingId, paymentId) => {
       [seatsResult.rows.length, booking.event_id]
     );
     
-    // Send confirmation email
-    await sendBookingConfirmation(booking.email, {
-      eventTitle: booking.event_title,
-      eventDate: booking.start_date,
-      seats: seatsResult.rows.map(s => s.seat_number),
-      totalAmount: booking.total_amount,
-    });
-    
     // Notify organizer of new booking
     const organizerResult = await client.query(
       'SELECT organizer_id FROM events WHERE id = $1',
       [booking.event_id]
     );
     
-    if (organizerResult.rows.length > 0) {
-      await scheduleOrganizerNotification({
-        organizerId: organizerResult.rows[0].organizer_id,
-        eventTitle: booking.event_title,
-        type: 'NEW_BOOKING',
-        metadata: { bookingId, seats: seatsResult.rows.length }
-      });
-    }
-    
     return {
-      booking: bookingResult.rows[0],
+      booking: confirmedBooking,
       tickets,
+      organizerId: organizerResult.rows[0]?.organizer_id || null,
+      email: booking.email,
+      eventTitle: booking.event_title,
+      eventDate: booking.start_date,
+      seatNumbers: seatsResult.rows.map(s => s.seat_number),
+      totalAmount: booking.total_amount,
+      idempotency: false,
     };
   });
+
+  if (result.idempotency) {
+    return { booking: result.booking, idempotency: true };
+  }
+
+  // Side effects must not roll back a successfully confirmed booking/tickets.
+  try {
+    await sendBookingConfirmation(result.email, {
+      eventTitle: result.eventTitle,
+      eventDate: result.eventDate,
+      seats: result.seatNumbers,
+      totalAmount: result.totalAmount,
+    });
+  } catch (error) {
+    console.error('❌ Booking confirmation email failed (non-fatal):', error?.message || error);
+  }
+
+  if (result.organizerId) {
+    try {
+      await scheduleOrganizerNotification({
+        organizerId: result.organizerId,
+        eventTitle: result.eventTitle,
+        type: 'NEW_BOOKING',
+        metadata: { bookingId, seats: result.tickets.length }
+      });
+    } catch (error) {
+      console.error('❌ Organizer notification failed (non-fatal):', error?.message || error);
+    }
+  }
+
+  return {
+    booking: result.booking,
+    tickets: result.tickets,
+  };
 };
 
 export const getBookingById = async (bookingId, userId) => {

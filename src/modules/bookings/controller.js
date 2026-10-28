@@ -205,9 +205,9 @@ export const simulateWebhook = async (req, res, next) => {
     );
 
     // Call confirm booking directly
-    await bookingsService.confirmBooking(req.user.id, bookingId, `sim_${Date.now()}`);
+    const result = await bookingsService.confirmBooking(req.user.id, bookingId, `sim_${Date.now()}`, { allowExpired: true });
     
-    res.json({ success: true });
+    res.json({ success: true, data: result });
   } catch (error) {
     next(error);
   }

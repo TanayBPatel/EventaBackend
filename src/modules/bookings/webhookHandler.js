@@ -25,8 +25,9 @@ export const handleWebhook = async (req, res) => {
 
       if (metadata.bookingId) {
         console.log(`🔄 Processing Booking Confirmation: ${metadata.bookingId}`);
-        // Pass null for userId (system action), bookingId, paymentId
-        await bookingsService.confirmBooking(null, metadata.bookingId, paymentId);
+        // Pass null for userId (system action), bookingId, paymentId.
+        // A paid order may arrive after the local reservation timer expired.
+        await bookingsService.confirmBooking(null, metadata.bookingId, paymentId, { allowExpired: true });
         console.log(`✅ Booking Confirmed: ${metadata.bookingId}`);
       } 
       else if (metadata.listingId) {
