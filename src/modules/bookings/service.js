@@ -32,6 +32,12 @@ export const reserveSeats = async (userIdOrOptions, eventIdParam, seatIdsParam, 
   try {
     const { pccdEngine } = await import('../botDetection/PccdEngine.js');
     pccdGate = await pccdEngine.checkGate(eventId, userId);
+    // The hold attempt is itself a scarce action. It is ingested after the gate has
+    // decided, so the decision only uses evidence from earlier actions.
+    const { recordScarceActionAsync } = await import('../botDetection/liveIngest.js');
+    recordScarceActionAsync({
+      eventId, userId, seatIds, actionType: 'seat_hold', ipHash: requestContext.ipHash || null,
+    });
   } catch (e) {
     // Non-fatal fallback
   }

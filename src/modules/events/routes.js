@@ -60,6 +60,23 @@ router.delete(
   eventsController.deleteEvent
 );
 
+// Seat activity from the seat picker (a seat view); feeds the live PCCD engine
+router.post(
+  '/:id/seat-activity',
+  authenticate,
+  [param('id').isUUID(), body('seatId').isUUID(), validate],
+  eventsController.recordSeatActivity
+);
+
+// Live PCCD evidence for an event (organiser / admin)
+router.get(
+  '/:id/pccd-live',
+  authenticate,
+  authorize('ORGANIZER', 'ADMIN'),
+  [param('id').isUUID(), validate],
+  eventsController.getLivePccd
+);
+
 router.get(
   '/my/organized',
   authenticate,

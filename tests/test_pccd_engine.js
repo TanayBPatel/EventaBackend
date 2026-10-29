@@ -1,307 +1,159 @@
 /**
- * Unit Tests for PccdEngine (Phase 1 Validation)
- * 
- * Verifies:
- * 1. Log-Likelihood Ratio Arithmetic & Mixture
- * 2. Leave-Two-Out Crowd Estimation & Herding Inflation
- * 3. Martingale Null Property under Independent Simulation (H0: E_uv <= 1 + eps)
- * 4. Coordination Detection under Alternative (H1: ln E grows in nats)
- * 5. Ville's Stopping Boundary & Label Isolation
+ * Unit tests for the PCCD engine (src/modules/botDetection/PccdEngine.js).
+ *
+ * 1. Likelihood-ratio arithmetic
+ * 2. Timing calibrator: h(1) = 1/2, non-increasing, integrates to one
+ * 3. Independent crowd: no alarm
+ * 4. Coordinated ring: alarmed and restricted before the sale opens
+ * 5. Exact backfill of misses that preceded the first hit
+ * 6. Initial value, fixed population weights and the lazy-tracking threshold
+ * 7. The adaptive sleeve is self-financing (a rebalance does not change E)
+ * 8. A pair of friends is flagged with friction, not blocked
+ *
+ * Run: node tests/test_pccd_engine.js
  */
+import { PccdEngine, lagCalibrator } from '../src/modules/botDetection/PccdEngine.js';
 
-import { PccdEngine, RHO_GRID, SCALES_SEC, RESOLUTIONS } from '../src/modules/botDetection/PccdEngine.js';
+const T0 = 1_700_000_000_000;
+let passed = 0;
+const assert = (cond, msg) => { if (!cond) throw new Error(`FAIL: ${msg}`); };
+const test = (name, fn) => { fn(); passed += 1; console.log(`  ok  ${name}`); };
 
-function assert(condition, message) {
-  if (!condition) {
-    throw new Error(`FAIL: ${message}`);
+// deterministic PRNG (mulberry32; 32-bit integer arithmetic, so it does not cycle early)
+let seed = 12345;
+const rand = () => {
+  seed = (seed + 0x6D2B79F5) | 0;
+  let r = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+  return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+};
+
+function crowdStream(engine, eventId, { n = 300, seats = 200, sections = 8, from = -120, to = 60 }) {
+  // independent buyers with Zipf-like seat popularity, acting every few seconds
+  const actions = [];
+  for (let i = 0; i < n; i++) {
+    let t = from + rand() * 20;
+    while (t < to) {
+      const r = rand();
+      const seat = Math.min(seats - 1, Math.floor(seats * r * r));        // popular low-numbered seats
+      actions.push([t, `h${i}`, seat, Math.floor(seat / (seats / sections))]);
+      t += 2 + rand() * 6;
+    }
   }
+  return actions;
 }
 
-async function runTests() {
-  console.log('\n========================================');
-  console.log('  RUNNING PCCD ENGINE UNIT TESTS');
-  console.log('========================================\n');
-
-  const engine = new PccdEngine();
-
-  // Test 1: Trial Log-Ratio Arithmetic
-  console.log('Test 1: Likelihood Ratio Arithmetic...');
-  const q_rare = 0.01; // 1% crowd choice
-  const q_popular = 0.40; // 40% crowd choice
-  const rho = 0.5;
-
-  const hit_rare = engine.calcTrialLogRatio(rho, true, q_rare);
-  const hit_pop = engine.calcTrialLogRatio(rho, true, q_popular);
-  const miss = engine.calcTrialLogRatio(rho, false, q_rare);
-
-  console.log(`  Hit on rare cell (q=0.01): +${hit_rare.toFixed(3)} nats`);
-  console.log(`  Hit on popular cell (q=0.40): +${hit_pop.toFixed(3)} nats`);
-  console.log(`  Miss: ${miss.toFixed(3)} nats`);
-
-  assert(hit_rare > hit_pop, 'Hit on rare cell must yield strictly higher log-evidence than popular cell');
-  assert(miss < 0, 'Miss must yield negative log-evidence');
-  console.log('  ✅ Test 1 Passed\n');
-
-  // Test 2: Leave-Two-Out Calculation Excludes Test Accounts
-  console.log('Test 2: Leave-Two-Out Excludes Testing Accounts...');
-  const testEventId = 'test-ev-001';
-  const state = engine.getEventState(testEventId, Date.now());
-
-  // Setup crowd where 10 accounts chose cell A, and our pair (u, v) also chose cell A
-  const resScaleKey = 'seat_2';
-  state.indexes.set(resScaleKey, {
-    bins: new Map([[0, new Set(['u', 'v', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8'])]]),
-    cells: new Map([[ '0:seat_A', new Set(['u', 'v', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8']) ]]),
-    firstActions: new Map([
-      ['0:u', { cell: 'seat_A' }],
-      ['0:v', { cell: 'seat_A' }],
-      ['0:c1', { cell: 'seat_A' }],
-      ['0:c2', { cell: 'seat_A' }],
-      ['0:c3', { cell: 'seat_A' }],
-      ['0:c4', { cell: 'seat_A' }],
-      ['0:c5', { cell: 'seat_A' }],
-      ['0:c6', { cell: 'seat_A' }],
-      ['0:c7', { cell: 'seat_A' }],
-      ['0:c8', { cell: 'seat_A' }],
-    ]),
-  });
-
-  const q_l2o = engine.computeCrowdShare(state, 'seat', 2, 0, 'seat_A', 'u', 'v');
-  console.log(`  Leave-two-out estimated crowd share q_b: ${q_l2o.toFixed(3)}`);
-  assert(q_l2o > 0.05, 'q_b must reflect crowd concentration');
-  console.log('  ✅ Test 2 Passed\n');
-
-  // Test 3: Null Hypothesis Simulation (Independent Crowd)
-  console.log('Test 3: Null Hypothesis Simulation (Independent Crowd)...');
-  const nullEventId = 'test-ev-null';
-  const nullEngine = new PccdEngine();
-  const crowdSize = 50;
-  const numSteps = 5;
-
-  // Simulate independent crowd choosing from 20 seats with Zipf distribution
-  const seatPopularity = Array.from({ length: 20 }, (_, i) => 1 / Math.pow(i + 1, 1.2));
-  const sumPop = seatPopularity.reduce((a, b) => a + b, 0);
-  const seatCDF = [];
-  let accum = 0;
-  for (const p of seatPopularity) {
-    accum += p / sumPop;
-    seatCDF.push(accum);
+function run(engine, eventId, actions) {
+  actions.sort((a, b) => a[0] - b[0]);
+  for (const [t, aid, seat, sec] of actions) {
+    engine.ingestSync({ eventId, accountId: aid, serverTsMs: T0 + t * 1000, actionType: 'seat_view',
+      resourceId: String(seat), sectionId: String(sec) });
   }
-
-  function pickRandomSeat() {
-    const r = Math.random();
-    for (let i = 0; i < seatCDF.length; i++) {
-      if (r <= seatCDF[i]) return `VIP-${i + 1}`;
-    }
-    return 'VIP-20';
-  }
-
-  const baseTs = Date.now();
-  nullEngine.getEventState(nullEventId, baseTs, { nPop: crowdSize });
-  for (let step = 0; step < numSteps; step++) {
-    const stepTs = baseTs + step * 2500;
-    for (let userIdx = 0; userIdx < crowdSize; userIdx++) {
-      const uId = `crowd-user-${userIdx}`;
-      const seat = pickRandomSeat();
-      await nullEngine.ingestAction({
-        eventId: nullEventId,
-        accountId: uId,
-        tRelMs: step * 2500,
-        serverTsMs: stepTs,
-        actionType: 'seat_view',
-        resourceId: seat,
-        sectionId: 'VIP',
-        dataOrigin: 'syn_legit',
-      });
-    }
-  }
-
-  const nullSnapshot = nullEngine.getAnalysisSnapshot(nullEventId);
-  console.log(`  Total crowd accounts: ${nullSnapshot.summary.totalAccounts}`);
-  console.log(`  Alarmed accounts under H0: ${nullSnapshot.summary.alarmedAccounts}`);
-  console.log(`  Coordinated pairs under H0: ${nullSnapshot.summary.coordinatedPairs}`);
-
-  const topEvidenceNull = nullSnapshot.accounts[0]?.lnECoord || 0;
-  console.log(`  Max null coordination evidence: ${topEvidenceNull.toFixed(3)} nats (Threshold: ${nullSnapshot.summary.thresholdNats} nats)`);
-
-  assert(nullSnapshot.summary.alarmedAccounts === 0, 'Under independent crowd H0, no legitimate accounts should be falsely alarmed');
-  console.log('  ✅ Test 3 Passed\n');
-
-  // Test 4: Alternative Hypothesis Simulation (Coordinated Scalpers)
-  console.log('Test 4: Alternative Hypothesis Simulation (Coordinated Scalpers)...');
-  const botEventId = 'test-ev-bot';
-  const botEngine = new PccdEngine();
-  botEngine.getEventState(botEventId, baseTs, { nPop: 34 });
-
-  // Create a background crowd of 30 legitimate users
-  for (let step = 0; step < 6; step++) {
-    const stepTs = baseTs + step * 2000;
-    for (let i = 0; i < 30; i++) {
-      await botEngine.ingestAction({
-        eventId: botEventId,
-        accountId: `human-${i}`,
-        tRelMs: step * 2000,
-        serverTsMs: stepTs,
-        actionType: 'seat_view',
-        resourceId: pickRandomSeat(),
-        sectionId: 'BALCONY',
-        dataOrigin: 'syn_legit',
-      });
-    }
-
-    // Coordinated botnet: 4 accounts targeting the exact same rare seat repeatedly within 2s bins
-    const botSeat = 'SEAT-RARE-99';
-    for (let bIdx = 1; bIdx <= 4; bIdx++) {
-      await botEngine.ingestAction({
-        eventId: botEventId,
-        accountId: `scalper-bot-${bIdx}`,
-        tRelMs: step * 2000 + (bIdx * 30),
-        serverTsMs: stepTs + (bIdx * 30),
-        actionType: 'seat_view',
-        resourceId: botSeat,
-        sectionId: 'BALCONY',
-        dataOrigin: 'sim_bot',
-      });
-    }
-  }
-
-  const botSnapshot = botEngine.getAnalysisSnapshot(botEventId);
-  console.log(`  Total accounts: ${botSnapshot.summary.totalAccounts}`);
-  console.log(`  Alarmed accounts: ${botSnapshot.summary.alarmedAccounts}`);
-  console.log(`  Coordinated pairs: ${botSnapshot.summary.coordinatedPairs}`);
-
-  const topBot = botSnapshot.accounts.find(a => a.id.startsWith('scalper-bot'));
-  console.log(`  Top bot evidence: ${topBot?.lnECoord?.toFixed(3)} nats (Status: ${topBot?.status})`);
-
-  assert(botSnapshot.summary.alarmedAccounts >= 4, 'All coordinated scalper bots must be successfully alarmed');
-  assert(topBot?.status === 'BLOCKED' || topBot?.status === 'SUSPICIOUS', 'Scalper bot must be restricted or blocked');
-  // Test 5: Extended Null Horizon & Supermartingale Property Check
-  console.log('Test 5: Extended Null Horizon (25 steps, checking for lack of upward drift)...');
-  const longNullId = 'test-ev-long-null';
-  const longEngine = new PccdEngine();
-  const longCrowdSize = 30;
-  const longSteps = 25; // 25 sequential waves of actions
-  longEngine.getEventState(longNullId, baseTs, { nPop: longCrowdSize });
-
-  for (let s = 0; s < longSteps; s++) {
-    const sTs = baseTs + s * 3000;
-    for (let u = 0; u < longCrowdSize; u++) {
-      await longEngine.ingestAction({
-        eventId: longNullId,
-        accountId: `human-long-${u}`,
-        tRelMs: s * 3000,
-        serverTsMs: sTs,
-        actionType: 'seat_view',
-        resourceId: pickRandomSeat(),
-        sectionId: 'VIP',
-        dataOrigin: 'syn_legit',
-      });
-    }
-  }
-
-  const longSnapshot = longEngine.getAnalysisSnapshot(longNullId);
-  const avgECoord = longSnapshot.accounts.reduce((sum, a) => sum + Math.exp(a.lnECoord), 0) / longSnapshot.accounts.length;
-  console.log(`  Long Null Accounts: ${longSnapshot.summary.totalAccounts}`);
-  console.log(`  Mean E_u under H0 across accounts: ${avgECoord.toFixed(4)} (Expected <= 1.0 + sampling error)`);
-  console.log(`  Alarmed accounts over 25 waves: ${longSnapshot.summary.alarmedAccounts} (FPR = 0.0%)`);
-  
-  assert(longSnapshot.summary.alarmedAccounts === 0, 'Long null horizon must have 0 false alarms');
-  assert(avgECoord <= 2.0, 'Mean E_u must not experience runaway submartingale drift');
-  console.log('  ✅ Test 5 Passed\n');
-
-  // Test 6: Mathematical Invariance of Fixed N_pop E-Process Under Account Ingestion
-  console.log('Test 6: Fixed N_pop Denominator, Initial Conditions & Weight Invariance...');
-  const test6EventId = 'test-ev-fixed-npop';
-  const engine6 = new PccdEngine();
-  const fixedNPop = 20;
-
-  // 1. Initialize state with fixed pre-sale population N_pop = 20
-  const state6 = engine6.getEventState(test6EventId, baseTs, { nPop: fixedNPop });
-  assert(state6.nPop === 20, 'State nPop must be initialized to 20');
-
-  // 2. Initial condition before any actions:
-  // For any account u not yet in action, recalculating evidence must yield E_u = 1.0 (ln E_u = 0.0)
-  const initialEvidence = engine6.recalculateAccountEvidence(state6, 'acc_unseen', baseTs, 0, 'seat_view');
-  assert(initialEvidence.ECoord === 1.0, 'Process must start at E_u = 1.0 for unseen account');
-  assert(initialEvidence.lnECoord === 0.0, 'Initial ln E_u must be 0.0 nats');
-  assert(initialEvidence.nPop === fixedNPop, 'Evidence summary must report fixed nPop');
-
-  // 3. Ingest first account A acting alone:
-  await engine6.ingestAction({
-    eventId: test6EventId,
-    accountId: 'acc_A',
-    tRelMs: 0,
-    serverTsMs: baseTs,
-    actionType: 'seat_view',
-    resourceId: 'VIP-01',
-    sectionId: 'VIP',
-    dataOrigin: 'syn_legit',
-  });
-
-  const evA_step1 = engine6.recalculateAccountEvidence(state6, 'acc_A', baseTs, 0, 'seat_view');
-  assert(evA_step1.ECoord === 1.0, 'Solo active account with no pairs must remain at E_u = 1.0');
-  assert(state6.accounts.size === 1, 'Only 1 account active so far');
-
-  // 4. Ingest account B that co-targets a rare seat with A (creating a tracked pair)
-  await engine6.ingestAction({
-    eventId: test6EventId,
-    accountId: 'acc_B',
-    tRelMs: 50,
-    serverTsMs: baseTs + 50,
-    actionType: 'seat_view',
-    resourceId: 'VIP-01',
-    sectionId: 'VIP',
-    dataOrigin: 'sim_bot',
-  });
-
-  const pairKeyAB = engine6.pairKey('acc_A', 'acc_B');
-  const pairAB = state6.trackedPairs.get(pairKeyAB);
-  assert(pairAB, 'Pair (A, B) must be tracked');
-  const excessAB = pairAB.E - 1;
-  const expectedEA_2acc = Math.max(1e-8, 1 + excessAB / (fixedNPop - 1));
-
-  const evA_step2 = engine6.recalculateAccountEvidence(state6, 'acc_A', baseTs + 50, 50, 'seat_view');
-  assert(Math.abs(evA_step2.ECoord - expectedEA_2acc) < 1e-4, 'E_A must use fixed (N_pop - 1) denominator');
-
-  // 5. Ingest 15 new accounts (acc_3 to acc_17) performing actions on unrelated seats
-  // Verifying: adding/activating new accounts cannot change account A's e-process weighting
-  for (let i = 3; i <= 17; i++) {
-    await engine6.ingestAction({
-      eventId: test6EventId,
-      accountId: `acc_${i}`,
-      tRelMs: 100 + i * 10,
-      serverTsMs: baseTs + 100 + i * 10,
-      actionType: 'seat_view',
-      resourceId: `GENERAL-${i}`,
-      sectionId: 'GENERAL',
-      dataOrigin: 'syn_legit',
-    });
-  }
-
-  assert(state6.accounts.size === 17, 'Total active accounts now 17');
-  assert(state6.nPop === fixedNPop, 'nPop must remain fixed at 20 throughout');
-
-  // Re-check account A's evidence:
-  // Account A only has tracked pair with B. The 15 other accounts contribute neutral E = 1.0 (excess 0).
-  // The denominator MUST STILL be (fixedNPop - 1) = 19, NOT (17 - 1) = 16!
-  const evA_step3 = engine6.recalculateAccountEvidence(state6, 'acc_A', baseTs + 300, 300, 'seat_view');
-  assert(evA_step3.ECoord === evA_step2.ECoord, 'Adding new accounts cannot change account A weighting or evidence');
-  assert(Math.abs(evA_step3.ECoord - expectedEA_2acc) < 1e-4, 'Weighting remains strictly 1 / (N_pop - 1)');
-
-  // 6. Verify Ville threshold is applied to the fixed-N_pop process
-  const thresholdNats = Math.log(1 / engine6.alphaC);
-  assert(evA_step3.thresholdNats === Number(thresholdNats.toFixed(4)), 'Ville threshold must match ln(1/alpha_c)');
-  assert(evA_step3.isAlarm === (evA_step3.lnECoord >= thresholdNats), 'Alarm trigger is strictly lnECoord >= thresholdNats');
-
-  console.log('  ✅ Test 6 Passed (Fixed N_pop denominator invariant, E_0 = 1, unseen accounts neutral, Ville threshold preserved)\n');
-
-  console.log('========================================');
-  console.log('  ALL PCCD UNIT TESTS PASSED (6/6) ✅');
-  console.log('========================================\n');
-  process.exit(0);
+  return engine.getEventState(eventId);
 }
 
-runTests().catch(err => {
-  console.error('\n❌ UNIT TEST FAILURE:', err);
-  process.exit(1);
+console.log('\nPCCD engine unit tests');
+
+test('likelihood-ratio arithmetic', () => {
+  const e = new PccdEngine();
+  const rare = e.calcTrialLogRatio(0.5, true, 0.01);
+  const pop = e.calcTrialLogRatio(0.5, true, 0.4);
+  const miss = e.calcTrialLogRatio(0.5, false, 0.01);
+  assert(Math.abs(rare - Math.log(1 + 0.5 * 99)) < 1e-12, 'hit on rare cell');
+  assert(rare > pop && miss < 0, 'rare hit > popular hit, miss negative');
 });
+
+test('timing calibrator', () => {
+  assert(lagCalibrator(1) === 0.5, 'h(1) = 1/2');
+  let prev = Infinity;
+  for (let k = 1; k <= 100000; k++) {
+    const h = lagCalibrator(k / 100000);
+    assert(h <= prev + 1e-12, 'h non-increasing'); prev = h;
+  }
+  // integral over (1e-300, 1] on a log grid (h has an integrable singularity at 0)
+  let integral = 0; const steps = 400000; const lo = Math.log(1e-300);
+  for (let k = 0; k < steps; k++) {
+    const x0 = lo * (1 - k / steps); const x1 = lo * (1 - (k + 1) / steps);
+    const p0 = Math.exp(x0); const p1 = Math.exp(x1);
+    integral += 0.5 * (lagCalibrator(p0) + lagCalibrator(p1)) * (p1 - p0);
+  }
+  assert(integral <= 1 && integral > 0.99, `integral of h is at most 1 (${integral.toFixed(4)})`);
+});
+
+test('independent crowd raises no alarm', () => {
+  const e = new PccdEngine();
+  e.getEventState('null', T0, { nPop: 300, nSeats: 200, nSections: 8 });
+  const st = run(e, 'null', crowdStream(e, 'null', {}));
+  const maxLn = Math.max(0, ...st.score.values());
+  assert(st.alarmT.size === 0, `no alarm on 300 independent accounts (max ln E ${maxLn.toFixed(2)})`);
+});
+
+test('coordinated ring is alarmed before on-sale', () => {
+  const e = new PccdEngine();
+  e.getEventState('ring', T0, { nPop: 308, nSeats: 200, nSections: 8 });
+  const actions = crowdStream(e, 'ring', {});
+  const targets = [150, 161, 172, 183, 194, 155, 166, 177];          // unpopular seats
+  for (let r = 0; r < 20; r++) {
+    const t = -100 + r * 4.5;
+    for (let j = 0; j < 8; j++) {
+      const seat = targets[r % targets.length];
+      actions.push([t + j * 0.03, `bot${j}`, seat, Math.floor(seat / 25)]);
+    }
+  }
+  const st = run(e, 'ring', actions);
+  const bots = [...Array(8).keys()].map((j) => `bot${j}`);
+  assert(bots.every((b) => st.alarmT.has(b) && st.alarmT.get(b) < 0), 'every ring member alarmed before t = 0');
+  const lvl = e.summarize(st, 'bot0', 0).enforcementLevel;
+  assert(lvl === 'L2_RESTRICT' || lvl === 'L3_BLOCK', `ring member restricted (${lvl})`);
+  assert([...st.alarmT.keys()].every((a) => a.startsWith('bot')), 'no crowd account alarmed');
+});
+
+test('exact backfill of earlier misses', () => {
+  const e = new PccdEngine({ aMin: 0 });
+  e.getEventState('bf', T0, { nPop: 10 });
+  // u and v are co-active in three 2-s bins on different seats, then hit in the fourth
+  const acts = [[0.1, 'u', 1, 0], [0.2, 'v', 2, 0], [2.1, 'u', 3, 0], [2.2, 'v', 4, 0],
+    [4.1, 'u', 5, 0], [4.2, 'v', 6, 0], [6.1, 'u', 7, 0], [6.2, 'v', 7, 0]];
+  const st = run(e, 'bf', acts);
+  const key = e.pairKey('u', 'v');
+  const ci = e.configs.findIndex(([r, d]) => r === 'seat' && d === 2);
+  const pc = st.pairs[ci].get(key);
+  assert(pc && pc.nHits === 1 && pc.nCoactive === 4, `one hit, four co-active trials (got ${pc?.nHits}/${pc?.nCoactive})`);
+});
+
+test('initial value, fixed weights, threshold', () => {
+  const e = new PccdEngine();
+  const st = e.getEventState('w', T0, { nPop: 20 });
+  const s0 = e.recalculateAccountEvidence(st, 'unseen', T0);
+  assert(s0.ECoord === 1 && s0.lnECoord === 0, 'E starts at 1');
+  assert(Math.abs(s0.thresholdNats - Math.log(101)) < 1e-4, 'threshold ln(1/alpha + 1) = 4.62');
+  assert(Math.abs(e.weight(st) - 1 / 19) < 1e-15, 'partner weight 1/(N-1) with N fixed before the sale');
+});
+
+test('sleeve rebalance is self-financing', () => {
+  const e = new PccdEngine({ aMin: 0 });
+  const st = e.getEventState('sl', T0, { nPop: 50, nSeats: 200, nSections: 8 });
+  const acts = [];
+  for (let r = 0; r < 6; r++) {
+    acts.push([r * 2 + 0.1, 'a', 120 + r, 4], [r * 2 + 0.15, 'b', 120 + r, 4], [r * 2 + 0.4, 'c', 10 + r, 0]);
+  }
+  run(e, 'sl', acts);
+  e.refresh(st, 'a');
+  const before = e.E(st, 'a');
+  e.rebalance(st, 'a', 100);
+  const after = e.E(st, 'a');
+  assert(Math.abs(before - after) < 1e-9 * Math.max(1, before), `E unchanged by rebalance (${before} vs ${after})`);
+});
+
+test('friends are flagged with friction, not blocked', () => {
+  const e = new PccdEngine({ aMin: 0 });
+  const st = e.getEventState('fr', T0, { nPop: 400, nSeats: 200, nSections: 8 });
+  const acts = [];
+  for (let r = 0; r < 25; r++) acts.push([r * 2 + 0.2, 'f1', 140 + r, 5], [r * 2 + 0.25, 'f2', 140 + r, 5]);
+  run(e, 'fr', acts);
+  const s = e.summarize(st, 'f1', 60);
+  assert(s.isAlarm, 'the pair is alarmed');
+  assert(s.enforcementLevel === 'L1_FRICTION', `group of two gets friction (${s.enforcementLevel})`);
+});
+
+console.log(`\nALL PCCD ENGINE TESTS PASSED (${passed}/8)\n`);

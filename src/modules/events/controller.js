@@ -1,5 +1,8 @@
+import crypto from 'node:crypto';
 import * as eventsService from './service.js';
 import { logAudit } from '../../utils/logger.js';
+import { pccdEngine } from '../botDetection/PccdEngine.js';
+import { recordScarceActionAsync } from '../botDetection/liveIngest.js';
 import { searchEvents as searchEventsService } from '../search/service.js';
 
 export const createEvent = async (req, res, next) => {
@@ -131,6 +134,27 @@ export const getEventSeats = async (req, res, next) => {
       success: true,
       data: { seats },
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const recordSeatActivity = async (req, res, next) => {
+  try {
+    const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || '';
+    const ipHash = crypto.createHash('sha256').update(String(clientIp)).digest('hex').slice(0, 16);
+    recordScarceActionAsync({
+      eventId: req.params.id, userId: req.user.id, seatIds: [req.body.seatId], actionType: 'seat_view', ipHash,
+    });
+    res.status(202).json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getLivePccd = async (req, res, next) => {
+  try {
+    res.json({ success: true, data: pccdEngine.getAnalysisSnapshot(req.params.id) });
   } catch (error) {
     next(error);
   }
