@@ -1,4 +1,5 @@
 import redis from '../../config/redis.js';
+import { decideLockStrategyFromSignals } from '../../../lib/adaptive-locking/index.js';
 
 /**
  * Adaptive Locking Controller
@@ -78,18 +79,28 @@ export const getActiveConnections = async () => {
 };
 
 /**
- * Decide lock strategy based on measured contention (both event-specific arrival rate and global concurrency)
- * 
- * Contention levels:
- * - LOW (eventDemand <= 2 and activeConnections < 5):
- *     Strategy: 'NONE' (Optimistic DB check, lowest locking overhead)
- * - MEDIUM (eventDemand 3-9 or activeConnections 5-20):
- *     Strategy: 'SOFT' (Fast distributed Redis lock lease + optimistic DB verify)
- * - HIGH (eventDemand >= 10 or activeConnections > 20):
- *     Strategy: 'HARD' (Immediate Postgres FOR UPDATE NOWAIT row lock with fast-fail)
- * 
- * @param {string} eventId
- * @returns {Promise<Object>}
+ * Decide the lock strategy from live telemetry.
+ *
+ * This is the Redis-backed adapter around the pure policy in
+ * `lib/adaptive-locking` (@eventa/adaptive-locking). It gathers two signals:
+ *
+ * - `eventDemand`: reservations for this event in the last 10 seconds
+ *   (sliding-window sorted set, so the measurement is bounded and O(log n)).
+ * - `activeConnections`: process-wide concurrent booking attempts.
+ *
+ * The pure policy then picks `NONE` (optimistic), `SOFT` (Redis lease), or
+ * `HARD` (Postgres `FOR UPDATE NOWAIT`) so low-traffic reservations never pay
+ * for a distributed lock while flash-sale contention gets the strictest path.
+ *
+ * @param {string|null} [eventId=null] - Event being reserved; `null` measures only global load.
+ * @returns {Promise<{
+ *   strategy: 'NONE'|'SOFT'|'HARD',
+ *   contentionLevel: 'LOW'|'MEDIUM'|'HIGH',
+ *   contentionScore: number,
+ *   eventDemand: number,
+ *   activeConnections: number,
+ *   timestamp: number
+ * }>}
  */
 export const decideAdaptiveLockStrategy = async (eventId = null) => {
   const [activeConnections, eventDemand] = await Promise.all([
@@ -97,31 +108,7 @@ export const decideAdaptiveLockStrategy = async (eventId = null) => {
     recordEventDemand(eventId),
   ]);
 
-  // Combined contention score: weighted blend of localized demand and global concurrency
-  const contentionScore = eventDemand * 2 + activeConnections;
-
-  let strategy = 'SOFT';
-  let contentionLevel = 'MEDIUM';
-
-  if (contentionScore <= 4 && eventDemand <= 2) {
-    strategy = 'NONE';
-    contentionLevel = 'LOW';
-  } else if (contentionScore < 20 && eventDemand < 10) {
-    strategy = 'SOFT';
-    contentionLevel = 'MEDIUM';
-  } else {
-    strategy = 'HARD';
-    contentionLevel = 'HIGH';
-  }
-
-  return {
-    strategy,
-    contentionLevel,
-    contentionScore,
-    eventDemand,
-    activeConnections,
-    timestamp: Date.now(),
-  };
+  return decideLockStrategyFromSignals({ eventDemand, activeConnections });
 };
 
 /**

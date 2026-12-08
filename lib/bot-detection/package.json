@@ -1,0 +1,39 @@
+{
+  "name": "@eventa/bot-detection",
+  "version": "1.0.0",
+  "description": "Bipartite-graph coordination detection and explainable intent scoring for high-load booking systems.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "README.md"
+  ],
+  "keywords": [
+    "bot-detection",
+    "fraud",
+    "graph",
+    "bipartite",
+    "scalping",
+    "intent-score",
+    "ticketing"
+  ],
+  "license": "Apache-2.0",
+  "author": "Eventa Contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TanayBPatel/EventaBackend.git",
+    "directory": "lib/bot-detection"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

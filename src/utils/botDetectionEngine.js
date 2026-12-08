@@ -1,4 +1,19 @@
 import { pool, transaction } from '../config/database.js';
+import {
+  buildBipartiteGraph,
+  calculateIntentScore,
+  calculateTemporalVariance,
+  scoreRiskSignals,
+} from '../../lib/bot-detection/index.js';
+
+// Re-export the pure core so existing imports keep working while the canonical
+// implementation lives in @eventa/bot-detection.
+export {
+  buildBipartiteGraph,
+  calculateIntentScore,
+  calculateTemporalVariance,
+  scoreRiskSignals,
+};
 
 /**
  * Fetch telemetry data from the last N minutes joined with real user and event metadata
@@ -40,130 +55,11 @@ export async function fetchRecentTelemetry(minutesBack = 1440) {
 }
 
 /**
- * Build clusters from telemetry data
- * Groups interactions by IP hash (proxy for device/bot cluster behavior)
- * @param {Array} telemetry - Raw telemetry rows
- * @returns {Object} Map of clusters { ipHash => { userIds, userDetails, eventIds, eventTitles, targetSeats, edges, timestamps, actions } }
+ * Pure graph helpers (`buildBipartiteGraph`, `calculateTemporalVariance`,
+ * `calculateIntentScore`, `scoreRiskSignals`) are imported from
+ * `lib/bot-detection` (@eventa/bot-detection). This module only adds the
+ * database-backed telemetry enrichment and orchestration around them.
  */
-export function buildBipartiteGraph(telemetry) {
-  const clusters = {};
-
-  for (const row of telemetry) {
-    const ipHash = row.ip_hash || 'unknown_ip';
-
-    if (!clusters[ipHash]) {
-      clusters[ipHash] = {
-        userIds: new Set(),
-        userDetails: new Map(),
-        eventIds: new Set(),
-        eventTitles: new Map(),
-        targetSeats: new Set(),
-        edges: [],
-        timestamps: [],
-        actions: [],
-      };
-    }
-
-    const c = clusters[ipHash];
-    const uid = row.user_id ? String(row.user_id) : null;
-    const eid = row.event_id ? String(row.event_id) : null;
-
-    if (uid) {
-      c.userIds.add(uid);
-      if (!c.userDetails.has(uid)) {
-        c.userDetails.set(uid, {
-          id: uid,
-          name: row.user_name || `User ${uid.slice(0, 8)}`,
-          email: row.user_email || 'unknown@eventa.test',
-          isFlaggedBot: Boolean(row.is_flagged_bot),
-        });
-      }
-    }
-
-    if (eid) {
-      c.eventIds.add(eid);
-      c.eventTitles.set(eid, row.event_title || `Event ${eid.slice(0, 8)}`);
-    }
-
-    let seatLabel = null;
-    if (row.metadata) {
-      try {
-        const meta = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
-        if (meta.seat_number) {
-          seatLabel = String(meta.seat_number);
-          c.targetSeats.add(seatLabel);
-        } else if (meta.target_seat) {
-          seatLabel = String(meta.target_seat);
-          c.targetSeats.add(seatLabel);
-        }
-      } catch {}
-    }
-
-    const targetNodeId = seatLabel ? `seat_${seatLabel}` : (eid || 'unknown_target');
-    const targetNodeLabel = seatLabel ? `Seat ${seatLabel}` : (row.event_title || 'Event Target');
-
-    c.edges.push({
-      from: uid || ipHash,
-      fromName: row.user_name || `User ${(uid || ipHash).slice(0, 8)}`,
-      to: targetNodeId,
-      toName: targetNodeLabel,
-      timestamp: Number(row.click_timestamp),
-      action: row.action_type || 'VIEW',
-      eventId: eid,
-      seatNumber: seatLabel,
-    });
-
-    const timestamp = Number(row.click_timestamp);
-    if (timestamp) c.timestamps.push(timestamp);
-    if (row.action_type) c.actions.push(row.action_type);
-  }
-
-  return clusters;
-}
-
-/**
- * Calculate temporal variance (σ²) of timestamps in milliseconds
- * @param {Array<number>} timestamps - Unix timestamps in ms
- * @returns {number} Variance (σ²)
- */
-export function calculateTemporalVariance(timestamps) {
-  if (!timestamps || timestamps.length < 2) return 999999999; // high variance if single or empty
-
-  const mean = timestamps.reduce((a, b) => a + b, 0) / timestamps.length;
-  const variance = timestamps.reduce((sum, t) => sum + Math.pow(t - mean, 2), 0) / timestamps.length;
-
-  return variance;
-}
-
-/**
- * Calculate Synchronized Intent Score for a cluster
- * Formula: S_is = (|E_sub| / (|V_user| × |V_ticket|)) × e^(-σ²_time / 10^6)
- * 
- * @param {Object} cluster - Cluster data { userIds, eventIds, targetSeats, edges, timestamps }
- * @returns {number} Intent Score (0-1 range)
- */
-export function calculateIntentScore(cluster) {
-  const edgeCount = cluster.edges.length;
-  const userCount = cluster.userIds.size;
-  const targetCount = (cluster.targetSeats && cluster.targetSeats.size > 0)
-    ? cluster.targetSeats.size
-    : (cluster.eventIds ? cluster.eventIds.size : 1);
-
-  if (userCount < 2 || targetCount === 0 || edgeCount === 0) {
-    return 0;
-  }
-
-  // Graph density: edges / (users × targets)
-  const graphDensity = edgeCount / (userCount * targetCount);
-
-  // Temporal cohesion: e^(-σ² / 5*10^8) (calibrated for multi-session temporal windows)
-  const variance = calculateTemporalVariance(cluster.timestamps);
-  const normalizedVariance = variance / 5e8;
-  const temporalCohesion = Math.exp(-normalizedVariance);
-
-  const intentScore = graphDensity * temporalCohesion;
-  return Number.isNaN(intentScore) ? 0 : Math.min(1.0, Math.max(0.0, intentScore));
-}
 
 /**
  * Multi-signal pre-booking behavioral risk evaluation.
@@ -318,80 +214,13 @@ export async function evaluateBookingRisk(context, options = {}) {
       signals.limitedHistoryRisk = 0.10;
     }
 
-    // Explainable Multi-factor Risk Score Formulation:
-    let riskScore = 0;
-    const reasons = [];
-
-    if (signals.isHistoricallyFlagged) {
-      riskScore = 1.0;
-      reasons.push('HISTORICALLY_FLAGGED_BOT_ACCOUNT');
-    } else {
-      // Feature 1: Synchronized Intent Score (Cluster Density + Temporal Synchronization)
-      if (signals.clusterIntentScore >= 0.75) {
-        riskScore += signals.clusterIntentScore * 0.50;
-        reasons.push(`HIGH_SYNCHRONIZED_INTENT (S_is = ${signals.clusterIntentScore.toFixed(2)})`);
-      } else if (signals.clusterIntentScore >= 0.50) {
-        riskScore += signals.clusterIntentScore * 0.30;
-        reasons.push(`MODERATE_SYNCHRONIZED_INTENT (S_is = ${signals.clusterIntentScore.toFixed(2)})`);
-      }
-
-      // Feature 2: Superhuman Request Interval (< 40ms)
-      if (signals.minInterArrivalMs < 40 && signals.burstRequestCount >= 8) {
-        riskScore += 0.50;
-        reasons.push(`SUPERHUMAN_BURST_RATE (min interval: ${signals.minInterArrivalMs}ms < 40ms threshold)`);
-      } else if (signals.minInterArrivalMs < 100 && signals.burstRequestCount >= 10) {
-        riskScore += 0.25;
-        reasons.push(`RAPID_AUTOMATION_RATE (interval: ${signals.minInterArrivalMs}ms)`);
-      }
-
-      // Feature 3: Extreme Physical Request Velocity (> 8 req/sec)
-      if (signals.requestVelocityPerSec >= 8 && signals.burstRequestCount >= 8) {
-        riskScore += 0.35;
-        reasons.push(`EXTREME_REQUEST_VELOCITY (${signals.requestVelocityPerSec} req/s)`);
-      }
-
-      // Feature 4: Coordinated Multi-Account IP Cluster
-      if (signals.sharedIpAccountCount >= 3 && signals.burstRequestCount >= 15) {
-        riskScore += 0.25;
-        reasons.push(`COORDINATED_BOTNET_CLUSTER (${signals.sharedIpAccountCount} accounts active on single IP cluster)`);
-      }
-
-      // Feature 5: Coordinated Scarce Resource Co-Targeting (Bipartite Graph Signal)
-      if (signals.coTargetingGroupSize >= 3 && signals.clusterIntentScore >= 0.70) {
-        riskScore += 0.35;
-        reasons.push(`COORDINATED_SCARCE_RESOURCE_TARGETING (${signals.coTargetingGroupSize} accounts co-targeting scarce seats)`);
-      }
-
-      // Feature 6: Hyper-concentrated Event/Seat Flooding (> 80% focus on single target)
-      if (signals.repeatedTargetRatio >= 0.80 && signals.burstRequestCount >= 8) {
-        riskScore += 0.20;
-        reasons.push(`REPEATED_TARGET_FLOODING (${Math.round(signals.repeatedTargetRatio * 100)}% requests on target event)`);
-      }
-
-      // Feature 7: Baseline for completely blank telemetry
-      if (signals.burstRequestCount === 0) {
-        riskScore += signals.limitedHistoryRisk;
-      }
-    }
-
-    // Extract configurable decision threshold (default: 0.80)
-    const decisionThreshold = options.decisionThreshold !== undefined ? Number(options.decisionThreshold) : 0.80;
-
-    riskScore = Number(Math.min(1.0, riskScore).toFixed(4));
-    const isBot = riskScore >= decisionThreshold;
-
-    let riskLevel = 'LOW';
-    if (riskScore >= 0.80) riskLevel = 'CRITICAL';
-    else if (riskScore >= 0.50) riskLevel = 'HIGH';
-    else if (riskScore >= 0.25) riskLevel = 'MODERATE';
+    // Explainable multi-factor scoring lives in @eventa/bot-detection so it
+    // can be tested and reused without a database connection.
+    const scored = scoreRiskSignals(signals, options);
 
     return {
-      allowed: !isBot,
-      isBot,
-      riskScore,
-      riskLevel,
+      ...scored,
       signals,
-      reasons: reasons.length > 0 ? reasons : ['NORMAL_HUMAN_INTERACTION_VELOCITY'],
       evaluatedAt: Date.now(),
     };
   } catch (err) {

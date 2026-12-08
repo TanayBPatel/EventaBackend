@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests for extractable research modules
+        run: npm test
+
+      - name: PCCD engine invariants
+        run: npm run test:pccd
+
+      - name: Verify library packages are publishable
+        run: |
+          npm pack --dry-run --workspace @eventa/adaptive-locking
+          npm pack --dry-run --workspace @eventa/bot-detection
+          npm pack --dry-run --workspace @eventa/totp-qr
+          npm pack --dry-run --workspace @eventa/intent-ranking

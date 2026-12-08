@@ -1,0 +1,39 @@
+{
+  "name": "@eventa/adaptive-locking",
+  "version": "1.0.0",
+  "description": "Contention-aware lock strategy selection: optimistic DB checks, Redis leases, or Postgres row locks.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "README.md"
+  ],
+  "keywords": [
+    "locking",
+    "concurrency",
+    "redis",
+    "postgres",
+    "contention",
+    "ticketing",
+    "adaptive"
+  ],
+  "license": "Apache-2.0",
+  "author": "Eventa Contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TanayBPatel/EventaBackend.git",
+    "directory": "lib/adaptive-locking"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

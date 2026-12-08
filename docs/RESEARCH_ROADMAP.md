@@ -230,17 +230,17 @@ CREATE TABLE IF NOT EXISTS search_rank_overrides (
 
 #### Current Implementation âœ…
 - **Redis Soft Locks** (0 seconds, non-blocking)
-  - File: [src/config/redis.js](src/config/redis.js)
+  - File: [src/config/redis.js](../src/config/redis.js)
   - Lock key format: `seat:${seatId}:${userId}`
   - TTL: configurable (default 30 seconds)
   
 - **Postgres Hard Locks** (NOWAIT)
-  - File: [src/modules/bookings/service.js](src/modules/bookings/service.js#L20-L50)
+  - File: [src/modules/bookings/service.js](../src/modules/bookings/service.js#L20-L50)
   - Lock type: `FOR UPDATE NOWAIT`
   - Immediate fail on contention (error 55P03)
   
 - **Automatic Seat Release Job**
-  - File: [src/jobs/seatReleaser.js](src/jobs/seatReleaser.js)
+  - File: [src/jobs/seatReleaser.js](../src/jobs/seatReleaser.js)
   - Runs every 10 seconds
   - Releases expired locks (soft + hard)
 
@@ -325,12 +325,12 @@ Expected:
 
 #### Current Implementation âœ…
 - **User Activity Tracking**
-  - File: [src/modules/home/service.js](src/modules/home/service.js)
+  - File: [src/modules/home/service.js](../src/modules/home/service.js)
   - Table: `user_activities` (user_id, event_id, activity_type)
   - Tracks: VIEW, SEARCH, BOOK
 
 - **Socket.IO Real-Time Notifications**
-  - File: [src/socket/socketServer.js](src/socket/socketServer.js)
+  - File: [src/socket/socketServer.js](../src/socket/socketServer.js)
   - Can broadcast events to clients
 
 #### What's Missing âŒ
@@ -462,18 +462,18 @@ Target:
 
 #### Current Implementation âœ…
 - **Server-Side QR Generation**
-  - File: [src/utils/qrGenerator.js](src/utils/qrGenerator.js)
+  - File: [src/utils/qrGenerator.js](../src/utils/qrGenerator.js)
   - Generates QR with signed token (JWT-like)
   - Stored in `tickets.qr_code` + `tickets.qr_payload`
 
 - **Online Validation**
-  - File: [src/modules/scan/service.js](src/modules/scan/service.js)
+  - File: [src/modules/scan/service.js](../src/modules/scan/service.js)
   - Lookup by `qr_payload` in DB
   - Check ticket status
   - Mark as USED
 
 - **QR Locking (24-hour before event)**
-  - File: [src/jobs/ticketLocker.js](src/jobs/ticketLocker.js)
+  - File: [src/jobs/ticketLocker.js](../src/jobs/ticketLocker.js)
   - Runs every 5 minutes
   - Locks tickets 24h before event start
 
@@ -647,7 +647,7 @@ t=16s: User tries again with same screenshot
 
 #### Current Implementation âœ…
 - **Rule-Based Recommendations**
-  - File: [src/modules/home/service.js](src/modules/home/service.js)
+  - File: [src/modules/home/service.js](../src/modules/home/service.js)
   - Scoring: `(city_match Ã— 10) + (category_match Ã— 15) + (popularity / 10)`
   - Cached for 1 hour
 

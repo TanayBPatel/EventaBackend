@@ -1,0 +1,39 @@
+{
+  "name": "@eventa/totp-qr",
+  "version": "1.0.0",
+  "description": "Time-sliced, offline-verifiable ticket codes (RFC 6238 TOTP profile) with zero runtime dependencies.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "README.md"
+  ],
+  "keywords": [
+    "totp",
+    "qr",
+    "ticketing",
+    "offline",
+    "rfc6238",
+    "event-entry",
+    "anti-replay"
+  ],
+  "license": "Apache-2.0",
+  "author": "Eventa Contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TanayBPatel/EventaBackend.git",
+    "directory": "lib/totp-qr"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

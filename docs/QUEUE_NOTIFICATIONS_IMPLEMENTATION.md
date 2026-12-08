@@ -47,29 +47,29 @@ Notifies event organizers about event activities.
 
 ## 🔗 Integration Points
 
-### Bookings Module ([`src/modules/bookings/service.js`](src/modules/bookings/service.js))
+### Bookings Module ([`src/modules/bookings/service.js`](../src/modules/bookings/service.js))
 ✅ **cancelBooking**: Sends cancellation notification with refund amount  
 ✅ **confirmBooking**: Notifies organizer of new booking
 
-### Marketplace Module ([`src/modules/marketplace/service.js`](src/modules/marketplace/service.js))
+### Marketplace Module ([`src/modules/marketplace/service.js`](../src/modules/marketplace/service.js))
 ✅ **listTicketForSale**: Sends listing confirmation to seller  
 ✅ **completeMarketplacePurchase**: Sends purchase/sale notifications to both parties
 
-### Wallet Module ([`src/modules/wallet/service.js`](src/modules/wallet/service.js))
+### Wallet Module ([`src/modules/wallet/service.js`](../src/modules/wallet/service.js))
 ✅ **adjustBalance**: Automatically sends wallet transaction notifications  
 ✅ **creditSeller**: Notifies seller when wallet is credited after sale
 
-### Scan Module ([`src/modules/scan/service.js`](src/modules/scan/service.js))
+### Scan Module ([`src/modules/scan/service.js`](../src/modules/scan/service.js))
 ✅ **markTicketAsUsed**: Notifies organizer when ticket is scanned
 
-### Ticket Locker Job ([`src/jobs/ticketLocker.js`](src/jobs/ticketLocker.js))
+### Ticket Locker Job ([`src/jobs/ticketLocker.js`](../src/jobs/ticketLocker.js))
 ✅ **lockTickets**: Sends QR code ready notifications 24h before event
 
 ---
 
 ## 📧 Email Templates Needed
 
-You'll need to implement these email templates in [`src/utils/emailService.js`](src/utils/emailService.js):
+You'll need to implement these email templates in [`src/utils/emailService.js`](../src/utils/emailService.js):
 
 1. `transfer-invitation` - Ticket transfer invitation
 2. `cancellation-email` - Booking cancellation confirmation
@@ -170,9 +170,9 @@ await scheduleWalletNotification({
 
 All notifications use your existing queue configuration:
 - **Redis**: Already configured
-- **Notification Queue**: `notificationQueue` from [`src/queue/allQueues.js`](src/queue/allQueues.js)
-- **Email Queue**: `emailQueue` from [`src/queue/allQueues.js`](src/queue/allQueues.js)
-- **Workers**: Running via [`workerNotification.js`](src/queue/workers/workerNotification.js) and [`workerEmail.js`](src/queue/workers/workerEmail.js)
+- **Notification Queue**: `notificationQueue` from [`src/queue/allQueues.js`](../src/queue/allQueues.js)
+- **Email Queue**: `emailQueue` from [`src/queue/allQueues.js`](../src/queue/allQueues.js)
+- **Workers**: Running via [`workerNotification.js`](../src/queue/workers/workerNotification.js) and [`workerEmail.js`](../src/queue/workers/workerEmail.js)
 
 ---
 

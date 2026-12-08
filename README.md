@@ -1,288 +1,286 @@
-# 🎟 Event Ticket Booking Platform - Backend
+<div align="center">
 
-A full-stack event ticket booking platform backend built with Node.js, Express, PostgreSQL, Redis, and MeiliSearch.
+# 🎟️ Eventa
 
-##  Features
+**Research-grade event ticketing infrastructure — built to survive flash sales, scalper rings, flaky venue networks, and session-blind search.**
 
--  JWT Authentication (User, Organizer, Admin roles)
--  Event Management with seat categories
--  Real-time seat reservation with race condition handling
--  Secure QR code generation & validation
--  Ticket transfer system (disabled h before event)
--  Personalized recommendations
--  Full-text search (MeiliSearch + PostgreSQL fallback)
--  Background jobs (seat release, ticket locking, notifications)
--  Audit logging
--  Mock payment & email services
+[![CI](https://github.com/TanayBPatel/EventaBackend/actions/workflows/ci.yml/badge.svg)](https://github.com/TanayBPatel/EventaBackend/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=node.js&logoColor=white)](https://nodejs.org)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org)
+[![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)](https://redis.io)
+[![MeiliSearch](https://img.shields.io/badge/MeiliSearch-1.x-FF5CAA?logo=meilisearch&logoColor=white)](https://www.meilisearch.com)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-## 📋 Prerequisites
+[Why Eventa?](#-why-eventa) · [Quick start](#-quick-start) · [Research](#-research--reproducibility) · [Modules](#-extractable-modules) · [Docs](#-documentation) · [Contributing](CONTRIBUTING.md)
 
-- Node.js (v8+)
-- PostgreSQL (Supabase recommended)
-- Redis
-- MeiliSearch (optional, has PostgreSQL fallback)
+</div>
 
-##  Installation
+---
 
-. **Install dependencies:**
+## 🚀 Why Eventa?
+
+Eventa began as a full-stack ticketing backend and grew into a testbed for four problems that every high-load marketplace eventually hits. Each pillar is **implemented, instrumented, and backed by reproducible experiments** — not a slide deck.
+
+| Pillar | The plain-English question | Eventa's answer |
+| :--- | :--- | :--- |
+| **1. Adaptive Locking** | *Why pay for a distributed lock when nobody else is booking — and why risk a double-booking when everyone is?* | Measure per-event demand + global concurrency, then pick the lightest safe strategy: optimistic DB check → Redis lease → Postgres `FOR UPDATE NOWAIT`. |
+| **2. Coordinated Bot Detection** | *How do you catch a scalper ring that looks like ten independent users — without banning a genuine front-row crowd?* | Model users × scarce seats as a bipartite graph, combine density with temporal cohesion, and stream a sequential e-process (PCCD) for calibrated, explainable alarms. |
+| **3. Offline TOTP Tickets** | *What happens when 20,000 people arrive and the venue Wi-Fi dies?* | Rotate a 6-digit code every 15 seconds; scanners verify it offline with a shared secret, so screenshots expire and entry never blocks on the network. |
+| **4. Intent Ranking** | *Can recent behavior improve search without letting one click-fest hijack the feed?* | Blend recency-decayed interaction strength into relevance through a saturating `tanh` boost — personalized, bounded, and relevance-safe. |
+
+The four modules are deliberately **extractable**. They live in `lib/` as publish-ready npm packages with zero-dependency pure cores, so the ideas are useful beyond Eventa.
+
+---
+
+## ✨ What's inside
+
+- **Ticketing lifecycle** — events, seat categories, seat maps, reservations, bookings, tickets, transfers, and resale marketplace.
+- **Payments** — Polar checkout + signed webhooks with idempotent confirmation (mock-friendly for local development).
+- **Search** — MeiliSearch with automatic PostgreSQL fallback and typo tolerance.
+- **Async backbone** — BullMQ + Redis workers for email, notifications, telemetry, and scheduled jobs.
+- **Wallet & resale** — double-entry ledger, row-level locking, ticket invalidation/re-issue on resale.
+- **Observability** — structured audit logs, scan logs, contention metrics, and research endpoints.
+- **Security** — JWT/better-auth sessions, bcrypt, Helmet, CORS allow-list, parameterized SQL, signed QR payloads.
+- **Research tooling** — seeds, benchmarks, ablations, and dashboards under `tests/`, `scripts/`, and `/api/admin/research/*`.
+
+---
+
+## 🏗️ Architecture at a glance
+
+```mermaid
+flowchart LR
+    C[Client] -->|REST / Socket.IO| API[Express API]
+    API --> AUTH[Auth & RBAC]
+    API --> BOOK[Bookings]
+    API --> SEARCH[Search]
+    API --> SCAN[Scan / Entry]
+
+    BOOK --> LOCK{{Adaptive Lock Controller}}
+    LOCK -->|LOW| DB[(PostgreSQL)]
+    LOCK -->|MEDIUM / HIGH| REDIS[(Redis)]
+    BOOK --> PCCD{{PCCD / Graph Detection}}
+
+    API -->|enqueue| QUEUE[(BullMQ)]
+    QUEUE --> WORKERS[Workers · telemetry · email · notifications]
+    WORKERS --> DB
+
+    SEARCH --> MEILI[(MeiliSearch)]
+    SEARCH -. fallback .-> DB
+    SCAN --> TOTP[Offline TOTP verifier]
+```
+
+The full data-flow, telemetry pipeline, and deployment views are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+---
+
+## ⚡ Quick start
+
+### Prerequisites
+
+- **Node.js 20+** (see `.nvmrc`)
+- **PostgreSQL 14+** (local or Supabase)
+- **Redis 6+** (adaptive locking + BullMQ)
+- **MeiliSearch** (optional — search falls back to PostgreSQL)
+
+### 1. Install
+
 ```bash
+git clone https://github.com/TanayBPatel/EventaBackend.git
+cd EventaBackend
+cp .env.example .env      # fill in DATABASE_URL, REDIS_URL, JWT_SECRET
 npm install
 ```
 
-. **Setup environment variables:**
-```bash
-cp .env.example .env
-```
-
-Edit `.env` with your credentials:
-- `DATABASE_URL`: Your Supabase PostgreSQL connection string
-- `REDIS_URL`: Your Redis connection URL
-- `JWT_SECRET`: A secure random string
-- `MEILI_URL` or `MEILI_HOST` and `MEILI_MASTER_KEY`: MeiliSearch credentials (optional but recommended)
-
-. **Run database migrations:**
-```bash
-npm run migrate
-```
-
-. **Seed initial data:**
-```bash
-npm run seed
-```
-
-## 🏃 Running the Server
-
-**Development mode:**
-```bash
-npm run dev
-```
-
-**Production mode:**
-```bash
-npm start
-```
-
-Server will start on `http://localhost:5000`
-
-##  Background Jobs
-
-Run these in separate terminals:
+### 2. Prepare the database
 
 ```bash
-# Seat release job (runs every 0s)
-npm run jobs:seats
-
-# Ticket lock job (runs every 5min)
-npm run jobs:tickets
-
-# Notification sender (runs every hr)
-npm run jobs:notifications
+npm run migrate           # additive, non-destructive schema patches
+npm run seed              # cities, categories, demo users, sample events
 ```
 
-## 🔍 Search Engine Setup (MeiliSearch)
-
-This project uses **MeiliSearch** for fast, typo-tolerant event search with a PostgreSQL fallback.
-
-### 1. Run MeiliSearch
-
-On your machine or server, start a MeiliSearch instance and note:
-- The URL (e.g. `http://localhost:7700` or your hosted URL)
-- The master key
-
-Set the following variables in your `.env`:
-
-```env
-MEILI_URL=http://localhost:7700
-MEILI_MASTER_KEY=your_meili_master_key
-```
-
-### 2. Create the `events` Index (Windows CMD Example)
-
-Open **Command Prompt** and run (replace `<MEILI_URL>` and `<MASTER_KEY>`):
-
-```cmd
-curl -X POST "<MEILI_URL>/indexes" ^
-  -H "Content-Type: application/json" ^
-  -H "Authorization: Bearer <MASTER_KEY>" ^
-  --data "{\"uid\": \"events\", \"primaryKey\": \"id\"}"
-```
-
-### 3. Configure Searchable and Filterable Attributes
-
-Still in **Command Prompt**, configure searchable attributes:
-
-```cmd
-curl -X PUT "<MEILI_URL>/indexes/events/settings/searchable-attributes" ^
-  -H "Authorization: Bearer <MASTER_KEY>" ^
-  --data "[\"title\", \"description\", \"venue\", \"city\", \"category\"]"
-```
-
-And filterable attributes:
-
-```cmd
-curl -X PUT "<MEILI_URL>/indexes/events/settings/filterable-attributes" ^
-  -H "Authorization: Bearer <MASTER_KEY>" ^
-  --data "[\"city\", \"category\", \"status\"]"
-```
-
-> Note: Do **not** hardcode secrets in source control. Always use environment variables for sensitive keys.
-
-### 4. Sync Existing Events into MeiliSearch
-
-After your database is seeded, run the sync script:
+### 3. Run
 
 ```bash
-node src/scripts/syncEventsToSearch.js
+npm run dev               # http://localhost:5000
+curl http://localhost:5000/api/health
 ```
 
-This will read all events from PostgreSQL and index them into MeiliSearch.
+Production-style start (no watcher): `npm start`.
 
-##  API Documentation
+### Demo accounts (after `npm run seed`)
 
-### Authentication
-- `POST /api/auth/register` - Register new user
-- `POST /api/auth/login` - Login
-- `POST /api/auth/logout` - Logout
-- `GET /api/auth/me` - Get current user
-- `PUT /api/auth/profile` - Update profile
-- `PUT /api/auth/change-password` - Change password
+| Role | Email | Password |
+| :--- | :--- | :--- |
+| User | `rachitchheda16@gmail.com` | `1234567890` |
+| Organizer | `organizer@example.com` | `orgpassword` |
+| Admin | `admin@example.com` | `adminpassword` |
 
-### Events
-- `GET /api/events` - List all events (with filters)
-- `GET /api/events/:id` - Get event details
-- `POST /api/events` - Create event (Organizer)
-- `PUT /api/events/:id` - Update event (Organizer)
-- `DELETE /api/events/:id` - Delete event (Admin)
-- `GET /api/events/:id/seats` - Get seat availability
-- `GET /api/events/my/organized` - My organized events
+> These are local demo credentials. Change them before exposing any deployment.
 
-### Bookings
-- `POST /api/bookings/reserve` - Reserve seats
-- `POST /api/bookings/confirm` - Confirm booking after payment
-- `GET /api/bookings/:id` - Get booking details
-- `GET /api/bookings` - List my bookings
-- `DELETE /api/bookings/:id/cancel` - Cancel booking
-- `POST /api/bookings/:id/extend` - Extend reservation
+### Background workers
 
-### Tickets
-- `GET /api/tickets` - List my tickets
-- `GET /api/tickets/:id` - Get ticket details
-- `GET /api/tickets/:id/qr` - Get QR code (h before event)
-- `GET /api/tickets/:id/download` - Download ticket
+Run these in separate terminals (or under a process manager):
 
-### Transfers
-- `POST /api/transfers` - Initiate transfer
-- `GET /api/transfers/:id` - Get transfer details
-- `POST /api/transfers/:id/accept` - Accept transfer
-- `POST /api/transfers/:id/reject` - Reject transfer
-- `GET /api/transfers/received/all` - Received transfers
-- `GET /api/transfers/sent/all` - Sent transfers
-
-### Scanning (Organizer)
-- `POST /api/scan/validate` - Validate QR code
-- `POST /api/scan/mark-used` - Mark ticket as used
-- `GET /api/scan/event/:id/stats` - Scan statistics
-- `GET /api/scan/event/:id/logs` - Scan audit logs
-
-### Search
-- `GET /api/search/events?q=query` - Search events
-- `GET /api/search/suggestions?q=query` - Autocomplete
-
-### Home/Recommendations
-- `GET /api/home/personalized` - Personalized recommendations
-- `GET /api/home/trending` - Trending events
-- `GET /api/home/nearby` - Events nearby
-- `GET /api/home/categories/:slug` - Events by category
-
-### Notifications
-- `GET /api/notifications` - List notifications
-- `PUT /api/notifications/:id/read` - Mark as read
-- `PUT /api/notifications/read-all` - Mark all as read
-- `DELETE /api/notifications/:id` - Delete notification
-
-### Utilities
-- `GET /api/cities` - List cities
-- `GET /api/categories` - List categories
-- `GET /api/health` - Health check
-
-## 🧪 Test Accounts (After Seeding)
-
-- **Admin:** admin@eventbooking.com / admin
-- **Organizer:** organizer@eventbooking.com / organizer
-- **User:** user@eventbooking.com / user
-
-## 🗂 Project Structure
-
-```
-src/
-├── config/          # Configuration files
-├── middleware/      # Express middleware
-├── modules/         # Feature modules
-│   ├── auth/
-│   ├── events/
-│   ├── bookings/
-│   ├── tickets/
-│   ├── transfers/
-│   ├── scan/
-│   ├── search/
-│   ├── home/
-│   └── notifications/
-├── utils/           # Utility functions
-├── jobs/            # Background jobs
-├── database/        # Migrations & seeds
-├── app.js           # Express app
-└── server.js        # Server entry point
+```bash
+npm run jobs:seats          # release expired seat locks
+npm run jobs:tickets        # lock tickets + issue QR secrets 24h before events
+npm run jobs:notifications  # send queued reminders / emails
 ```
 
-##  Security Features
+---
 
-- Bcrypt password hashing
-- JWT authentication
-- HTTP-only cookies
-- Helmet security headers
-- Input validation
-- SQL injection protection
-- Race condition handling with Redis locks
-- Signed QR codes
+## 🔬 Research & reproducibility
 
-##  Key Concepts
+All pure research logic is tested without external services:
 
-### Seat Locking Flow
-. **AVAILABLE** → User selects seat
-. **SOFT_LOCKED** (0s) → Redis lock during selection
-. **HARD_LOCKED** (0min) → During payment
-. **SOLD** → Payment confirmed
+```bash
+npm test                    # 25 zero-dependency tests across all 4 pillars
+npm run test:pccd           # PCCD engine: H0 false-positive, H1 detection, martingale invariants
+npm run benchmark:pccd      # head-to-head PCCD vs rate / graph baselines
+npm run demo:pccd           # seed a reproducible PCCD research run
+npm run verify:bot-detection
+npm run demo:final          # end-to-end demo of intent score, TOTP, ranking
+```
 
-### Ticket Lifecycle
-. Created after payment
-. Can be transferred (until h before event)
-. Locked h before event
-. QR code generated
-5. Scanned at entry → USED
+Checked-in results live in [`data/`](data/) and are served by
+`GET /api/admin/research/benchmark-results` and
+`GET /api/admin/research/locking-metrics`.
 
-##  Notes
+**Graph detector benchmark** (`data/research_experiment_results.csv`):
 
-- Mock payment service (returns success immediately)
-- Mock email service (logs to console)
-- MeiliSearch is optional (falls back to PostgreSQL)
-- Background jobs should run separately in production
-- Use RabbitMQ or similar for production job queues
+| Method | Precision | Recall | F1 | FPR | Latency |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Rate baseline | 1.000 | 0.647 | 0.786 | 0.000 | 0.11 ms |
+| Non-graph multi-signal | 1.000 | 0.647 | 0.786 | 0.000 | 0.24 ms |
+| **Proposed graph method** | **1.000** | **1.000** | **1.000** | **0.000** | **0.21 ms** |
 
-## 🚦 Roadmap
+The mathematical definitions, thresholds, and proofs live in
+[`docs/ALGORITHMS.md`](docs/ALGORITHMS.md). The comparison against standard
+approaches lives in [`COMPARISON.md`](COMPARISON.md).
 
-- [ ] Real payment gateway integration (Stripe/Razorpay)
-- [ ] Real email service (SendGrid/AWS SES)
-- [ ] File upload for event banners
-- [ ] Advanced analytics dashboard
-- [ ] Refund processing
-- [ ] Waiting list for sold-out events
-- [ ] Social sharing features
+---
+
+## 📦 Extractable modules
+
+Each package has its own `package.json`, README, and zero-dependency core. They
+are wired into the app through thin facades in `src/`, and are ready to publish
+under the `@eventa/*` scope.
+
+| Package | What it solves | Source |
+| :--- | :--- | :--- |
+| `@eventa/adaptive-locking` | Contention-aware lock strategy selection | [`lib/adaptive-locking`](lib/adaptive-locking) |
+| `@eventa/bot-detection` | Bipartite graph + explainable intent scoring | [`lib/bot-detection`](lib/bot-detection) |
+| `@eventa/totp-qr` | Time-sliced, offline-verifiable ticket codes | [`lib/totp-qr`](lib/totp-qr) |
+| `@eventa/intent-ranking` | Session-aware, bounded re-ranking | [`lib/intent-ranking`](lib/intent-ranking) |
+
+```bash
+# Example: reuse the lock policy in another service
+npm install @eventa/adaptive-locking
+```
+
+```js
+import { decideLockStrategyFromSignals } from '@eventa/adaptive-locking';
+
+const { strategy } = decideLockStrategyFromSignals({
+  eventDemand: 12,
+  activeConnections: 3,
+}); // 'HARD'
+```
+
+---
+
+## 🧰 Tech stack
+
+| Layer | Technology | Role |
+| :--- | :--- | :--- |
+| Runtime | **Node.js 20+** (ESM) | Application runtime |
+| API | **Express 4** | REST + middleware pipeline |
+| Database | **PostgreSQL** | Source of truth, transactions, row locks |
+| Cache / locks | **Redis** | Adaptive leases, sliding windows, BullMQ |
+| Search | **MeiliSearch** | Typo-tolerant full-text search |
+| Queues | **BullMQ** | Email, notifications, telemetry workers |
+| Realtime | **Socket.IO** | Live notifications / scan updates |
+| Auth | **JWT + better-auth + bcrypt** | Sessions and RBAC |
+| Payments | **Polar** | Checkout + signed webhooks |
+| Docs | **Markdown + Mermaid** | Architecture and algorithms |
+
+---
+
+## 🗂️ Project structure
+
+```text
+.
+├── .github/workflows/     # CI (tests on every push / PR)
+├── data/                  # Checked-in research artifacts (benchmarks)
+├── docs/                  # Architecture, algorithms, roadmap, literature
+├── examples/              # Small runnable examples (socket test page)
+├── lib/                   # Publish-ready research packages
+│   ├── adaptive-locking/
+│   ├── bot-detection/
+│   ├── intent-ranking/
+│   └── totp-qr/
+├── scripts/               # Seeds, audits, demos, verification
+├── src/
+│   ├── config/            # env, db, redis, meili, auth, polar
+│   ├── jobs/              # seat releaser, ticket locker, telemetry
+│   ├── middleware/        # auth, telemetry, interaction tracking
+│   ├── modules/           # auth, events, bookings, tickets, scan, ...
+│   ├── queue/             # BullMQ producers / workers
+│   └── utils/             # facades over lib/* + QR/email helpers
+├── tests/                 # Unit + integration + research benchmarks
+├── CONTRIBUTING.md
+├── COMPARISON.md
+├── ROADMAP.md
+└── SECURITY.md
+```
+
+---
+
+## 📚 Documentation
+
+| Document | What you'll find |
+| :--- | :--- |
+| [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md) | Intent Score, PCCD e-process, adaptive thresholds, TOTP, ranking formulas |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Mermaid diagrams for telemetry, locking, detection, and deployment |
+| [`COMPARISON.md`](COMPARISON.md) | How Eventa differs from standard Redis locks and rate limiters |
+| [`ROADMAP.md`](ROADMAP.md) | Product and research roadmap |
+| [`docs/VERIFICATION.md`](docs/VERIFICATION.md) | Requirements traceability checklist for reviewers |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Setup, research scripts, telemetry environment, PR process |
+| [`SECURITY.md`](SECURITY.md) | Threat model and vulnerability reporting |
+| [`docs/VIVA_HIGHLIGHTS.md`](docs/VIVA_HIGHLIGHTS.md) | Concise technical talking points |
+| [`docs/LITERATURE_REVIEW.md`](docs/LITERATURE_REVIEW.md) | Research gap analysis |
+
+---
+
+## 🧪 CI
+
+Every push and pull request runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
+
+1. Install with `npm ci`
+2. Run the zero-dependency module tests (`npm test`)
+3. Run the PCCD invariants (`npm run test:pccd`)
+
+---
+
+## 🤝 Contributing
+
+We welcome issues and pull requests. Start with
+[`CONTRIBUTING.md`](CONTRIBUTING.md) — it covers local setup, the research
+scripts, the telemetry environment, and our review conventions.
+
+Please also read [`SECURITY.md`](SECURITY.md) before reporting a vulnerability.
+
+---
 
 ## 📄 License
 
-MIT
+Licensed under the **Apache License 2.0**. See [`LICENSE`](LICENSE).
 
-## 👨‍ Author
+---
 
-Built with ❤ for scalable event management
-# EventaBackend
+<div align="center">
+
+Built with care for scalable, fair, and resilient event experiences.
+
+</div>

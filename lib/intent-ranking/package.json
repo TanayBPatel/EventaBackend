@@ -1,0 +1,39 @@
+{
+  "name": "@eventa/intent-ranking",
+  "version": "1.0.0",
+  "description": "Session-aware intent re-ranking that blends recency-decayed interaction strengths into search relevance.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "README.md"
+  ],
+  "keywords": [
+    "ranking",
+    "search",
+    "personalization",
+    "intent",
+    "session",
+    "recency",
+    "relevance"
+  ],
+  "license": "Apache-2.0",
+  "author": "Eventa Contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TanayBPatel/EventaBackend.git",
+    "directory": "lib/intent-ranking"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
