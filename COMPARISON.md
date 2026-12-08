@@ -170,7 +170,7 @@ The four modules are not ticketing-specific:
 - **Offline TOTP** applies to transit, access control, and field check-in.
 - **Intent ranking** applies to any search feed with session telemetry.
 
-Each is a standalone `@eventa/*` package with a pure, tested core. Eventa is the
+Each is a standalone `@tanaybpatel/*` package with a pure, tested core. Eventa is the
 reference integration, not the only possible consumer.
 
 ---

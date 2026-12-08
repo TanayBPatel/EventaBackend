@@ -1,5 +1,5 @@
 {
-  "name": "@eventa/totp-qr",
+  "name": "@tanaybpatel/totp-qr",
   "version": "1.0.0",
   "description": "Time-sliced, offline-verifiable ticket codes (RFC 6238 TOTP profile) with zero runtime dependencies.",
   "type": "module",
@@ -28,6 +28,7 @@
     "directory": "lib/totp-qr"
   },
   "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
     "access": "public"
   },
   "engines": {

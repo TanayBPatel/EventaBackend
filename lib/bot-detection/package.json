@@ -1,5 +1,5 @@
 {
-  "name": "@eventa/bot-detection",
+  "name": "@tanaybpatel/bot-detection",
   "version": "1.0.0",
   "description": "Bipartite-graph coordination detection and explainable intent scoring for high-load booking systems.",
   "type": "module",
@@ -28,6 +28,7 @@
     "directory": "lib/bot-detection"
   },
   "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
     "access": "public"
   },
   "engines": {

@@ -82,7 +82,7 @@ export const getActiveConnections = async () => {
  * Decide the lock strategy from live telemetry.
  *
  * This is the Redis-backed adapter around the pure policy in
- * `lib/adaptive-locking` (@eventa/adaptive-locking). It gathers two signals:
+ * `lib/adaptive-locking` (@tanaybpatel/adaptive-locking). It gathers two signals:
  *
  * - `eventDemand`: reservations for this event in the last 10 seconds
  *   (sliding-window sorted set, so the measurement is bounded and O(log n)).

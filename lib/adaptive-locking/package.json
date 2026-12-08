@@ -1,5 +1,5 @@
 {
-  "name": "@eventa/adaptive-locking",
+  "name": "@tanaybpatel/adaptive-locking",
   "version": "1.0.0",
   "description": "Contention-aware lock strategy selection: optimistic DB checks, Redis leases, or Postgres row locks.",
   "type": "module",
@@ -28,6 +28,7 @@
     "directory": "lib/adaptive-locking"
   },
   "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
     "access": "public"
   },
   "engines": {

@@ -42,7 +42,7 @@ jobs:
 
       - name: Verify library packages are publishable
         run: |
-          npm pack --dry-run --workspace @eventa/adaptive-locking
-          npm pack --dry-run --workspace @eventa/bot-detection
-          npm pack --dry-run --workspace @eventa/totp-qr
-          npm pack --dry-run --workspace @eventa/intent-ranking
+          npm pack --dry-run --workspace @tanaybpatel/adaptive-locking
+          npm pack --dry-run --workspace @tanaybpatel/bot-detection
+          npm pack --dry-run --workspace @tanaybpatel/totp-qr
+          npm pack --dry-run --workspace @tanaybpatel/intent-ranking

@@ -1,4 +1,4 @@
-# @eventa/intent-ranking
+# @tanaybpatel/intent-ranking
 
 Session-aware intent re-ranking for search and discovery feeds.
 
@@ -11,13 +11,15 @@ textual relevance.
 ## Install
 
 ```bash
-npm install @eventa/intent-ranking
+npm install @tanaybpatel/intent-ranking
 ```
+
+> Published to GitHub Packages. Configure the @tanaybpatel scope and a token first — see the [repo README](../../README.md).
 
 ## Usage
 
 ```js
-import { buildSessionBoostMap, rerankEvents } from '@eventa/intent-ranking';
+import { buildSessionBoostMap, rerankEvents } from '@tanaybpatel/intent-ranking';
 
 const boosts = buildSessionBoostMap(telemetryRows);
 const ranked = rerankEvents(events, boosts, 0.25);

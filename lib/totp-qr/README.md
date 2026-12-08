@@ -1,4 +1,4 @@
-# @eventa/totp-qr
+# @tanaybpatel/totp-qr
 
 Time-sliced, offline-verifiable ticket codes (RFC 6238 TOTP profile).
 
@@ -10,8 +10,10 @@ worthless within one window — while still letting venue scanners validate
 ## Install
 
 ```bash
-npm install @eventa/totp-qr
+npm install @tanaybpatel/totp-qr
 ```
+
+> Published to GitHub Packages. Configure the @tanaybpatel scope and a token first — see the [repo README](../../README.md).
 
 ## Usage
 
@@ -20,7 +22,7 @@ import {
   generateSharedSecretSeed,
   generateTOTP,
   verifyTOTP,
-} from '@eventa/totp-qr';
+} from '@tanaybpatel/totp-qr';
 
 const seed = generateSharedSecretSeed();          // 32 hex chars (128-bit)
 

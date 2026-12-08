@@ -7,7 +7,7 @@ import {
 } from '../../lib/bot-detection/index.js';
 
 // Re-export the pure core so existing imports keep working while the canonical
-// implementation lives in @eventa/bot-detection.
+// implementation lives in @tanaybpatel/bot-detection.
 export {
   buildBipartiteGraph,
   calculateIntentScore,
@@ -57,7 +57,7 @@ export async function fetchRecentTelemetry(minutesBack = 1440) {
 /**
  * Pure graph helpers (`buildBipartiteGraph`, `calculateTemporalVariance`,
  * `calculateIntentScore`, `scoreRiskSignals`) are imported from
- * `lib/bot-detection` (@eventa/bot-detection). This module only adds the
+ * `lib/bot-detection` (@tanaybpatel/bot-detection). This module only adds the
  * database-backed telemetry enrichment and orchestration around them.
  */
 
@@ -214,7 +214,7 @@ export async function evaluateBookingRisk(context, options = {}) {
       signals.limitedHistoryRisk = 0.10;
     }
 
-    // Explainable multi-factor scoring lives in @eventa/bot-detection so it
+    // Explainable multi-factor scoring lives in @tanaybpatel/bot-detection so it
     // can be tested and reused without a database connection.
     const scored = scoreRiskSignals(signals, options);
 

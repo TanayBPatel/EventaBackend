@@ -1,5 +1,5 @@
 {
-  "name": "@eventa/intent-ranking",
+  "name": "@tanaybpatel/intent-ranking",
   "version": "1.0.0",
   "description": "Session-aware intent re-ranking that blends recency-decayed interaction strengths into search relevance.",
   "type": "module",
@@ -28,6 +28,7 @@
     "directory": "lib/intent-ranking"
   },
   "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
     "access": "public"
   },
   "engines": {

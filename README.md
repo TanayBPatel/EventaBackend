@@ -164,23 +164,27 @@ approaches lives in [`COMPARISON.md`](COMPARISON.md).
 ## 📦 Extractable modules
 
 Each package has its own `package.json`, README, and zero-dependency core. They
-are wired into the app through thin facades in `src/`, and are ready to publish
-under the `@eventa/*` scope.
+are wired into the app through thin facades in `src/`, and are published to
+GitHub Packages under the `@tanaybpatel/*` scope.
 
 | Package | What it solves | Source |
 | :--- | :--- | :--- |
-| `@eventa/adaptive-locking` | Contention-aware lock strategy selection | [`lib/adaptive-locking`](lib/adaptive-locking) |
-| `@eventa/bot-detection` | Bipartite graph + explainable intent scoring | [`lib/bot-detection`](lib/bot-detection) |
-| `@eventa/totp-qr` | Time-sliced, offline-verifiable ticket codes | [`lib/totp-qr`](lib/totp-qr) |
-| `@eventa/intent-ranking` | Session-aware, bounded re-ranking | [`lib/intent-ranking`](lib/intent-ranking) |
+| `@tanaybpatel/adaptive-locking` | Contention-aware lock strategy selection | [`lib/adaptive-locking`](lib/adaptive-locking) |
+| `@tanaybpatel/bot-detection` | Bipartite graph + explainable intent scoring | [`lib/bot-detection`](lib/bot-detection) |
+| `@tanaybpatel/totp-qr` | Time-sliced, offline-verifiable ticket codes | [`lib/totp-qr`](lib/totp-qr) |
+| `@tanaybpatel/intent-ranking` | Session-aware, bounded re-ranking | [`lib/intent-ranking`](lib/intent-ranking) |
 
 ```bash
+# GitHub Packages requires an authenticated token, even for public packages.
+npm config set @tanaybpatel:registry https://npm.pkg.github.com
+npm config set //npm.pkg.github.com/:_authToken "$GITHUB_TOKEN"
+
 # Example: reuse the lock policy in another service
-npm install @eventa/adaptive-locking
+npm install @tanaybpatel/adaptive-locking
 ```
 
 ```js
-import { decideLockStrategyFromSignals } from '@eventa/adaptive-locking';
+import { decideLockStrategyFromSignals } from '@tanaybpatel/adaptive-locking';
 
 const { strategy } = decideLockStrategyFromSignals({
   eventDemand: 12,

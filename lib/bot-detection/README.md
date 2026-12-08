@@ -1,4 +1,4 @@
-# @eventa/bot-detection
+# @tanaybpatel/bot-detection
 
 Graph-based coordination detection and explainable intent scoring.
 
@@ -11,8 +11,10 @@ physical request signals into an explainable risk decision.
 ## Install
 
 ```bash
-npm install @eventa/bot-detection
+npm install @tanaybpatel/bot-detection
 ```
+
+> Published to GitHub Packages. Configure the @tanaybpatel scope and a token first — see the [repo README](../../README.md).
 
 ## Usage
 
@@ -21,7 +23,7 @@ import {
   buildBipartiteGraph,
   calculateIntentScore,
   scoreRiskSignals,
-} from '@eventa/bot-detection';
+} from '@tanaybpatel/bot-detection';
 
 const clusters = buildBipartiteGraph(telemetryRows);
 const score = calculateIntentScore(clusters['ip-hash-a']);

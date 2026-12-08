@@ -182,7 +182,7 @@ CI runs `npm ci`, `npm test`, and `npm run test:pccd` on every push and PR.
 - Check publishability with:
 
 ```bash
-npm pack --dry-run --workspace @eventa/adaptive-locking
+npm pack --dry-run --workspace @tanaybpatel/adaptive-locking
 ```
 
 Each package is independently publishable (`publishConfig.access: public`).

@@ -6,16 +6,16 @@ be tested and consumed independently.
 
 | Package | Purpose | Entry point |
 | :--- | :--- | :--- |
-| [`@eventa/adaptive-locking`](adaptive-locking) | Choose the lightest safe lock strategy from contention signals | [`adaptive-locking/index.js`](adaptive-locking/index.js) |
-| [`@eventa/bot-detection`](bot-detection) | Bipartite-graph intent scoring + explainable risk model | [`bot-detection/index.js`](bot-detection/index.js) |
-| [`@eventa/totp-qr`](totp-qr) | RFC 6238 time-sliced, offline-verifiable ticket codes | [`totp-qr/index.js`](totp-qr/index.js) |
-| [`@eventa/intent-ranking`](intent-ranking) | Bounded session-intent re-ranking | [`intent-ranking/index.js`](intent-ranking/index.js) |
+| [`@tanaybpatel/adaptive-locking`](adaptive-locking) | Choose the lightest safe lock strategy from contention signals | [`adaptive-locking/index.js`](adaptive-locking/index.js) |
+| [`@tanaybpatel/bot-detection`](bot-detection) | Bipartite-graph intent scoring + explainable risk model | [`bot-detection/index.js`](bot-detection/index.js) |
+| [`@tanaybpatel/totp-qr`](totp-qr) | RFC 6238 time-sliced, offline-verifiable ticket codes | [`totp-qr/index.js`](totp-qr/index.js) |
+| [`@tanaybpatel/intent-ranking`](intent-ranking) | Bounded session-intent re-ranking | [`intent-ranking/index.js`](intent-ranking/index.js) |
 
 ## Working on a package
 
 ```bash
 npm test                                  # zero-dependency tests for all packages
-npm pack --dry-run --workspace @eventa/totp-qr
+npm pack --dry-run --workspace @tanaybpatel/totp-qr
 ```
 
 ## Design rules

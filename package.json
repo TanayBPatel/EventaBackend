@@ -26,7 +26,7 @@
     "test:regression": "node --test tests/regression_search_and_lifecycle.test.js",
     "test:pccd": "node tests/test_pccd_engine.js",
     "test:all": "npm run test:unit && npm run test:pccd",
-    "pack:libs": "npm pack --dry-run --workspace @eventa/adaptive-locking && npm pack --dry-run --workspace @eventa/bot-detection && npm pack --dry-run --workspace @eventa/totp-qr && npm pack --dry-run --workspace @eventa/intent-ranking",
+    "pack:libs": "npm pack --dry-run --workspace @tanaybpatel/adaptive-locking && npm pack --dry-run --workspace @tanaybpatel/bot-detection && npm pack --dry-run --workspace @tanaybpatel/totp-qr && npm pack --dry-run --workspace @tanaybpatel/intent-ranking",
     "benchmark:pccd": "node tests/pccd_research_validation.js",
     "jobs:seats": "node src/jobs/seatReleaser.js",
     "jobs:tickets": "node src/jobs/ticketLocker.js",

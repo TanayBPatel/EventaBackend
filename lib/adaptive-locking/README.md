@@ -1,4 +1,4 @@
-# @eventa/adaptive-locking
+# @tanaybpatel/adaptive-locking
 
 Contention-aware lock strategy selection for high-concurrency reservation systems.
 
@@ -10,13 +10,15 @@ cheap signals.
 ## Install
 
 ```bash
-npm install @eventa/adaptive-locking
+npm install @tanaybpatel/adaptive-locking
 ```
+
+> Published to GitHub Packages. Configure the @tanaybpatel scope and a token first — see the [repo README](../../README.md).
 
 ## Usage
 
 ```js
-import { decideLockStrategyFromSignals } from '@eventa/adaptive-locking';
+import { decideLockStrategyFromSignals } from '@tanaybpatel/adaptive-locking';
 
 const decision = decideLockStrategyFromSignals({
   eventDemand: 12,        // requests for this event in the last 10s

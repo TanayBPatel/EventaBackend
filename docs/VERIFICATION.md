@@ -68,9 +68,9 @@ npm run pack:libs        # confirms all four packages are publishable
 1. `git push origin main` to satisfy the recent-activity check.
 2. Optionally publish the four packages after maintainer review:
    ```bash
-   npm publish --workspace @eventa/adaptive-locking
-   npm publish --workspace @eventa/bot-detection
-   npm publish --workspace @eventa/totp-qr
-   npm publish --workspace @eventa/intent-ranking
+   npm publish --workspace @tanaybpatel/adaptive-locking
+   npm publish --workspace @tanaybpatel/bot-detection
+   npm publish --workspace @tanaybpatel/totp-qr
+   npm publish --workspace @tanaybpatel/intent-ranking
    ```
 3. Enable branch protection and require the CI workflow before merging.
