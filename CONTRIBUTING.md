@@ -73,6 +73,7 @@ See [`.env.example`](.env.example) for the full list. The important ones:
 | `MEILI_URL` / `MEILI_MASTER_KEY` | optional | Falls back to PostgreSQL |
 | `POLAR_*` | optional | Needed only for checkout/webhook flows |
 | `MAIL_*` | optional | Email logs to the console when unset |
+| `RESEARCH_DASHBOARD_PUBLIC` | optional | `true` opens `/api/admin/research/*` without login for a local demo; ADMIN-only otherwise |
 
 Never commit `.env` files or real credentials.
 

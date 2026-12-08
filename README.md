@@ -147,6 +147,11 @@ Checked-in results live in [`data/`](data/) and are served by
 `GET /api/admin/research/benchmark-results` and
 `GET /api/admin/research/locking-metrics`.
 
+The `/api/admin/research/*` endpoints and the Bull Board UI at `/admin/queues`
+require a signed-in `ADMIN` user. To browse the research dashboard locally
+without an admin account, set `RESEARCH_DASHBOARD_PUBLIC=true` in `.env`
+(never in production: the responses include account names and emails).
+
 **Graph detector benchmark** (`data/research_experiment_results.csv`):
 
 | Method | Precision | Recall | F1 | FPR | Latency |

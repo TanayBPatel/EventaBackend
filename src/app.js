@@ -25,7 +25,6 @@ import notificationsRoutes from './modules/notifications/routes.js';
 import marketplaceRoutes from './modules/marketplace/routes.js';
 import walletRoutes from './modules/wallet/routes.js';
 import researchRoutes from './modules/admin/researchRoutes.js';
-import { sendTestEmail } from './email/controller.js';
 
 import { setupBullBoard } from "./queue/ui/bullboard.js";
 //socket
@@ -134,7 +133,6 @@ app.use('/api/home', optionalAuth, homeRoutes);
 app.use('/api/search', optionalAuth, telemetryLogger, interactionTracker, searchRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/admin/research', researchRoutes);
-app.use("/send", sendTestEmail);
 
 // Cities and Categories (simple routes)
 app.get('/api/cities', async (req, res, next) => {

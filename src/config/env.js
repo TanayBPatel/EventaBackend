@@ -47,4 +47,9 @@ export const config = {
   ticket: {
     lockHours: parseInt(process.env.TICKET_LOCK_HOURS, 10) || 24,
   },
+
+  research: {
+    // Admin-only unless explicitly opened up for a local research demo.
+    publicDashboard: process.env.RESEARCH_DASHBOARD_PUBLIC === 'true',
+  },
 };

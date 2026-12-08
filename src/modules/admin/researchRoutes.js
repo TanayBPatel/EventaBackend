@@ -6,8 +6,13 @@
 import express from 'express';
 import { analyzeBehavioralGraph } from '../../utils/botDetectionEngine.js';
 import { getRecentLockingMetrics } from '../bookings/adaptiveController.js';
+import { researchAccess } from '../../middleware/adminAccess.js';
 
 const researchRoutes = express.Router();
+
+// These endpoints return per-account names, emails and intent scores:
+// ADMIN only unless RESEARCH_DASHBOARD_PUBLIC=true (local demo).
+researchRoutes.use(researchAccess());
 
 /**
  * GET /api/admin/research/bot-analysis
