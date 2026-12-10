@@ -1,28 +1,9 @@
 import * as bookingsService from './service.js';
 import { logAudit } from '../../utils/logger.js';
-import { createEvent } from '../events/service.js';
-import {scheduleEventReminder} from '../../queue/controller.js'
-import { pool } from '../../config/database.js';
-
-const getEventFromBooking = async (bookingId) => {
-  const query = `
-    SELECT 
-      e.id AS event_id,
-      e.title,
-      e.start_date AS start_time
-    FROM bookings b
-    JOIN events e ON e.id = b.event_id
-    WHERE b.id = $1
-  `;
-
-  const { rows } = await pool.query(query, [bookingId]);
-  return rows[0];
-};
 export const reserveSeats = async (req, res, next) => {
   try {
     const { eventId, seatIds } = req.body;
     const userId = req.user.id;
-    const userEmail = req.user.email; // Ensure your auth middleware passes email
     
     // Extract IP and UA hashes for in-path bot/scalper behavioral evaluation
     const crypto = await import('crypto');
@@ -70,14 +51,7 @@ export const confirmBooking = async (req, res, next) => {
     const result = await bookingsService.confirmBooking(userId, bookingId, paymentId); 
     
     await logAudit(userId, 'BOOKING_CONFIRMED', 'booking', bookingId, { paymentId });
-    const data = await getEventFromBooking(bookingId);
-    await scheduleEventReminder({
-      userId,
-      eventId: data.event_id,
-      title: data.title,
-      startTime: data.startTime,
-      email: req.user.email
-    });
+    // The event reminder is scheduled inside bookingsService.confirmBooking.
 
 
     res.json({
@@ -117,18 +91,7 @@ export const checkBookingStatus = async (req, res, next) => {
 export const getBooking = async (req, res, next) => {
   try {
     const booking = await bookingsService.getBookingById(req.params.id, req.user.id);
-    const bookingId = req.params.id;
-    const userId = req.user.id;
-    //for testing ye niche ke 8 lines
-     const data = await getEventFromBooking(bookingId);
-    await scheduleEventReminder({
-      userId,
-      eventId: data.event_id,
-      title: data.title,
-      startTime: data.startTime,
-      email: req.user.email
-    });
-    
+
     res.json({
       success: true,
       data: { booking },

@@ -1,9 +1,6 @@
 import { pool } from '../config/database.js';
 import { generateQRCode } from '../utils/qrGenerator.js';
 import { generateSharedSecretSeed } from '../utils/totpGenerator.js';
-import { createNotification } from '../modules/notifications/service.js';
-import { sendEventReminder } from '../utils/emailService.js';
-import { subHours } from 'date-fns';
 import { scheduleTicketLockNotification } from '../queue/controller.js';
 
 const lockTickets = async () => {

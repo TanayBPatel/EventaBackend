@@ -24,6 +24,11 @@ const migrations = [
   // ── tickets table patches ──
   `ALTER TABLE tickets ADD COLUMN IF NOT EXISTS shared_secret_seed VARCHAR(32)`,
 
+  // ── marketplace_listings: record buyer + payment for each resale ──
+  `ALTER TABLE marketplace_listings ADD COLUMN IF NOT EXISTS buyer_id UUID REFERENCES users(id)`,
+  `ALTER TABLE marketplace_listings ADD COLUMN IF NOT EXISTS payment_id VARCHAR(255)`,
+  `ALTER TABLE marketplace_listings ADD COLUMN IF NOT EXISTS sold_at TIMESTAMP`,
+
   // ── user_activity_telemetry: ensure table + critical columns ──
   `CREATE TABLE IF NOT EXISTS user_activity_telemetry (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -1,0 +1,148 @@
+name: Bug report
+description: Report something in Eventa that is broken or behaves unexpectedly.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+
+        **Security issues do not belong here.** If the problem could let someone bypass auth or RBAC,
+        double-book a seat, forge or replay a ticket, tamper with payment webhooks, or expose PII,
+        please follow [SECURITY.md](https://github.com/TanayBPatel/EventaBackend/blob/main/SECURITY.md)
+        and report it privately through a
+        [security advisory](https://github.com/TanayBPatel/EventaBackend/security/advisories/new).
+
+        Please redact secrets (`.env` values, tokens, cookies, connection strings) from anything you paste.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: A clear, concise description of the bug.
+      placeholder: Booking two seats in the same category at once returns 500 instead of 409.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: |
+        Minimal steps from a fresh checkout, including any setup you ran
+        (e.g. `npm run migrate`, `npm run seed`, `npm run seed:research`) and the requests you sent.
+      placeholder: |
+        1. npm run migrate && npm run seed
+        2. npm run dev
+        3. curl -X POST http://localhost:5000/api/...
+        4. See error
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What actually happened (status codes, response bodies, wrong results).
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      description: Which part of Eventa does this affect? Pick all that apply.
+      multiple: true
+      options:
+        - Bookings & adaptive locking
+        - Bot detection / PCCD
+        - Tickets & TOTP QR
+        - Search & ranking
+        - Auth
+        - Payments / webhooks
+        - Queues / notifications
+        - Research API
+        - lib/* packages
+        - Docs
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Eventa version or commit
+      description: Output of `git rev-parse --short HEAD`, or the `@tanaybpatel/*` package version if you use a lib package directly.
+      placeholder: 4d3f5fa
+    validations:
+      required: false
+
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version
+      description: Output of `node --version`. Eventa requires Node 20+.
+      placeholder: v20.18.0
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Ubuntu 24.04 / macOS 15 / Windows 11 (WSL2)
+    validations:
+      required: true
+
+  - type: input
+    id: postgres
+    attributes:
+      label: PostgreSQL version
+      description: Local, Docker image tag, or Supabase. Write "n/a" if not involved.
+      placeholder: postgres:16 (Docker)
+    validations:
+      required: false
+
+  - type: input
+    id: redis
+    attributes:
+      label: Redis version
+      description: Write "n/a" if not involved.
+      placeholder: redis:7 (Docker)
+    validations:
+      required: false
+
+  - type: input
+    id: meilisearch
+    attributes:
+      label: MeiliSearch version
+      description: Write "n/a" or "not running (PostgreSQL fallback)" if not involved.
+      placeholder: getmeili/meilisearch:v1.9
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Server, worker, or test output. This is automatically formatted as code, so no backticks are needed. Redact secrets.
+      render: shell
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Anything else that might help (load level, concurrent requests, seed data used, screenshots).
+    validations:
+      required: false

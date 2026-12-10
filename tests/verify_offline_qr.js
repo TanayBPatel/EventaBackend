@@ -19,7 +19,7 @@
 
 import { pool } from '../src/config/database.js';
 import redis from '../src/config/redis.js';
-import { generateSharedSecretSeed, generateTOTP, verifyTOTP } from '../src/utils/totpGenerator.js';
+import { generateSharedSecretSeed, generateTOTP } from '../src/utils/totpGenerator.js';
 import { validateQRCode, markTicketAsUsed } from '../src/modules/scan/service.js';
 import { getTicketQRCode } from '../src/modules/tickets/service.js';
 import { seedResearchTestData } from './seed_research_test_data.js';
@@ -302,7 +302,8 @@ async function runOfflineQRVerification() {
 }
 
 runOfflineQRVerification().then(() => {
-  setTimeout(() => process.exit(0), 100);
+  // Use process.exitCode (set to 1 on failure); BullMQ/Redis handles keep the loop alive.
+  setTimeout(() => process.exit(), 100);
 }).catch((err) => {
   console.error(err);
   process.exit(1);

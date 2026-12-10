@@ -25,7 +25,7 @@
  */
 
 import { pool } from '../src/config/database.js';
-import redis from '../src/config/redis.js';
+import '../src/config/redis.js'; // side-effect import: initialises the shared Redis client
 import bcrypt from 'bcrypt';
 import pccdEngine from '../src/modules/botDetection/PccdEngine.js';
 import { reserveSeats } from '../src/modules/bookings/service.js';

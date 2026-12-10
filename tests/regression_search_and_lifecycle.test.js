@@ -6,8 +6,7 @@ import * as searchService from '../src/modules/search/service.js';
 import * as scanService from '../src/modules/scan/service.js';
 import * as ticketService from '../src/modules/tickets/service.js';
 import * as bookingService from '../src/modules/bookings/service.js';
-import { rerankEvents, buildSessionBoostMap } from '../src/utils/rankingEngine.js';
-import { generateSharedSecretSeed, generateTOTP } from '../src/utils/totpGenerator.js';
+import { rerankEvents } from '../src/utils/rankingEngine.js';
 
 describe('REGRESSION AUDIT: Search Query, Filters & Two-Stage Intent Reranking', () => {
 

@@ -113,11 +113,16 @@ async function runBotSimulation() {
       if (err.statusCode === 403 && err.message.includes('Automated activity detected')) {
         console.log(`  ${COLORS.green}✅ SUCCESS: Bot reservation blocked in-path (403 Forbidden): "${err.message}"${COLORS.reset}`);
       } else {
-        console.log(`  ${COLORS.yellow}⚠️ Unexpected error caught:${COLORS.reset}`, err.message);
+        console.log(`  ${COLORS.red}❌ Unexpected error caught:${COLORS.reset}`, err.message);
+        process.exitCode = 1;
       }
     }
 
-    console.log(`\n${COLORS.bold}${COLORS.green}✅ PILLAR 2 INTEGRATION TEST COMPLETED SUCCESSFULLY${COLORS.reset}\n`);
+    if (process.exitCode) {
+      console.log(`\n${COLORS.bold}${COLORS.red}❌ PILLAR 2 INTEGRATION TEST FAILED${COLORS.reset}\n`);
+    } else {
+      console.log(`\n${COLORS.bold}${COLORS.green}✅ PILLAR 2 INTEGRATION TEST COMPLETED SUCCESSFULLY${COLORS.reset}\n`);
+    }
   } catch (err) {
     console.error(`${COLORS.red}Bot simulation failed:${COLORS.reset}`, err);
     process.exitCode = 1;
@@ -127,4 +132,5 @@ async function runBotSimulation() {
   }
 }
 
-runBotSimulation();
+// BullMQ's Redis connection keeps the loop alive; exit with process.exitCode.
+runBotSimulation().finally(() => setTimeout(() => process.exit(), 100));

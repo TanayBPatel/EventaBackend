@@ -1,16 +1,23 @@
 import { notificationQueue ,emailQueue} from "./allQueues.js";
+import { computeReminderDelay } from "../utils/reminders.js";
+
+export { computeReminderDelay, REMINDER_LEAD_MS } from "../utils/reminders.js";
 
 export const scheduleEventReminder = async ({
   userId,
+  bookingId,
   eventId,
   title,
   startTime,
+  venue,
   email
 }) => {
-  const eventTime = new Date(startTime).getTime();
-//   const delay = eventTime - 24 * 60 * 60 * 1000 - Date.now();
-const delay = 1 * 60 * 1000;
-  if (delay <= 0) return;
+  const delay = computeReminderDelay(startTime);
+  if (delay === null) return { scheduled: false };
+
+  // One reminder per booking: BullMQ ignores adds with an existing jobId
+  // (custom ids must not contain ":").
+  const key = bookingId || `${userId}-${eventId}`;
 
   await notificationQueue.add(
     "event-reminder",
@@ -19,21 +26,26 @@ const delay = 1 * 60 * 1000;
       title: "Upcoming Event",
       message: `${title} starts in 24 hours`,
       type: "EVENT_REMINDER",
-      metadata: { eventId }
+      metadata: { eventId, bookingId }
     },
-    { delay }
+    { delay, jobId: `event-reminder-${key}` }
   );
 
-  await emailQueue.add(
-    "event-reminder-email",
-    {
-      userId,
-      eventTitle: title,
-      eventTime: startTime,
-      email
-    },
-    { delay }
-  );
+  if (email) {
+    await emailQueue.add(
+      "event-reminder-email",
+      {
+        userId,
+        eventTitle: title,
+        eventTime: startTime,
+        venue,
+        email
+      },
+      { delay, jobId: `event-reminder-email-${key}` }
+    );
+  }
+
+  return { scheduled: true, delay };
 };
 
 // Ticket Transfer Notifications

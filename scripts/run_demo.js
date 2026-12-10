@@ -27,20 +27,25 @@ function log(msg, color = COLORS.reset) {
 // Global session storage (cookies)
 let USER_COOKIES = {};
 
+// Throwaway test accounts (registered on first run if login fails).
+// Polar's customer sync may reject reserved domains; if registration fails,
+// set TEST_EMAIL_DOMAIN to a domain you control.
+const TEST_EMAIL_DOMAIN = process.env.TEST_EMAIL_DOMAIN || 'example.com';
+
 const USERS = {
     user1: {
-        email: "fs21co005.rachitchheda@gmail.com",
+        email: `e2e.user1@${TEST_EMAIL_DOMAIN}`,
         password: "password123",
         role: "USER"
     },
     user2: {
-        email: `u2_${Date.now()}@test.com`, // Unique email for each run
+        email: `e2e.user2.${Date.now()}@${TEST_EMAIL_DOMAIN}`, // Unique email for each run
         password: "password123",
         name: "Racer User 2",
         role: "USER"
     },
     organizer: {
-        email: `org_${Date.now()}@test.com`, // Unique email for each run
+        email: `e2e.org.${Date.now()}@${TEST_EMAIL_DOMAIN}`, // Unique email for each run
         password: "password123",
         name: "Test Organizer",
         role: "ORGANIZER"
@@ -88,7 +93,45 @@ async function fetchAPI(endpoint, method = 'GET', body = null, userKey = null) {
         return { success: false, error: error.message };
     }
 }
-// ... (startServer remains same)
+
+async function startServer() {
+    log(`Starting server on port ${PORT}...`, COLORS.cyan);
+    
+    // Spawn node process
+    const serverProcess = spawn('node', ['src/server.js'], {
+        cwd: ROOT_DIR,
+        env: { ...process.env, PORT: PORT.toString() },
+        stdio: 'pipe' 
+    });
+
+    // Uncomment to debug server issues
+    
+    serverProcess.stdout.on('data', (d) => process.stdout.write(`[SRV] ${d}`));
+    serverProcess.stderr.on('data', (d) => process.stderr.write(`[SRV ERR] ${d}`));
+    
+
+    let readiness = false;
+    let attempts = 0;
+    while (!readiness && attempts < 30) {
+        await new Promise(r => setTimeout(r, 1000));
+        try {
+            const res = await fetch(`${BASE_URL}/health`);
+            if (res.ok) readiness = true;
+        } catch (e) {
+            process.stdout.write(`(${e.cause ? e.cause.code : e.message})`);
+        }
+        attempts++;
+        process.stdout.write(".");
+    }
+    
+    if (!readiness) {
+        log("\nServer failed to start.", COLORS.red);
+        serverProcess.kill();
+        process.exit(1);
+    }
+    log("\nServer is ready!", COLORS.green);
+    return serverProcess;
+}
 
 async function authenticate(key) {
     const user = USERS[key];
@@ -228,13 +271,10 @@ async function runScenario() {
              
              // Try to get QR
              res = await fetchAPI(`/tickets/${targetTicket.id}/qr`, 'GET', null, winnerKey);
-             let qrToken;
-             
              if (!res.success && res.status === 403) {
                  log(`✓ Correctly Refused QR (Event is > 24h away): ${res.data.message}`, COLORS.green);
              } else if (res.success) {
                  log(`✓ QR Generated (Event is near enough)`, COLORS.green);
-                 qrToken = res.data.data.qrToken;
              }
         }
 
@@ -307,3 +347,4 @@ async function runScenario() {
     }
 }
 
+runScenario();

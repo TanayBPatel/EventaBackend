@@ -9,7 +9,7 @@
  * 5. Ville's Stopping Boundary & Label Isolation
  */
 
-import { PccdEngine, RHO_GRID, SCALES_SEC, RESOLUTIONS } from '../src/modules/botDetection/PccdEngine.js';
+import { PccdEngine } from '../src/modules/botDetection/PccdEngine.js';
 
 function assert(condition, message) {
   if (!condition) {
@@ -88,8 +88,20 @@ async function runTests() {
     seatCDF.push(accum);
   }
 
+  // Seeded PRNG (mulberry32) so the null-hypothesis simulations are
+  // reproducible: with Math.random() roughly 1 run in 100 drew a heavy-tail
+  // crowd and tripped the drift bound, making CI flaky.
+  let prngState = 0x5eed1234;
+  function seededRandom() {
+    prngState = (prngState + 0x6d2b79f5) | 0;
+    let t = prngState;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
   function pickRandomSeat() {
-    const r = Math.random();
+    const r = seededRandom();
     for (let i = 0; i < seatCDF.length; i++) {
       if (r <= seatCDF[i]) return `VIP-${i + 1}`;
     }
@@ -295,8 +307,28 @@ async function runTests() {
 
   console.log('  ✅ Test 6 Passed (Fixed N_pop denominator invariant, E_0 = 1, unseen accounts neutral, Ville threshold preserved)\n');
 
+  // Test 7: ingestAction forwards event-state options (N_pop) to getEventState
+  console.log('▶️ Test 7: ingestAction honours { nPop } on first ingestion');
+  const engine7 = new PccdEngine();
+  const ev7 = 'test-ev-ingest-options';
+  const ts7 = Date.now();
+  await engine7.ingestAction({
+    eventId: ev7, accountId: 'acc_1', tRelMs: 0, serverTsMs: ts7,
+    actionType: 'seat_view', resourceId: 'VIP-1', sectionId: 'VIP',
+  }, { nPop: 40 });
+  assert(engine7.getEventState(ev7).nPop === 40, 'N_pop passed to ingestAction must reach the event state');
+
+  // Omitting options later must not reset N_pop to the default (17).
+  await engine7.ingestAction({
+    eventId: ev7, accountId: 'acc_2', tRelMs: 100, serverTsMs: ts7 + 100,
+    actionType: 'seat_view', resourceId: 'VIP-2', sectionId: 'VIP',
+  });
+  assert(engine7.getEventState(ev7).nPop === 40, 'N_pop must stay fixed when later actions omit options');
+  assert(engine7.getAnalysisSnapshot(ev7).summary.nPop === 40, 'Snapshot must report the configured N_pop');
+  console.log('  ✅ Test 7 Passed\n');
+
   console.log('========================================');
-  console.log('  ALL PCCD UNIT TESTS PASSED (6/6) ✅');
+  console.log('  ALL PCCD UNIT TESTS PASSED (7/7) ✅');
   console.log('========================================\n');
   process.exit(0);
 }

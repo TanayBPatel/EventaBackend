@@ -13,6 +13,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: ESLint
+        run: npm run lint
+
   test:
     name: Test (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
@@ -34,7 +53,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Unit tests for extractable research modules
+      - name: Unit and security tests
         run: npm test
 
       - name: PCCD engine invariants
@@ -46,3 +65,68 @@ jobs:
           npm pack --dry-run --workspace @tanaybpatel/bot-detection
           npm pack --dry-run --workspace @tanaybpatel/totp-qr
           npm pack --dry-run --workspace @tanaybpatel/intent-ranking
+
+  integration:
+    name: Integration (Postgres + Redis)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: eventa
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d eventa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/eventa
+      # src/queue/redisSetup.js always connects to 127.0.0.1:6379, so Redis
+      # must be published on that port.
+      REDIS_URL: redis://localhost:6379
+      # CI-only dummy values; nothing here is a real secret.
+      BETTER_AUTH_SECRET: ci-only-insecure-better-auth-secret-do-not-use-elsewhere
+      # No MeiliSearch service: search must take the PostgreSQL fallback path.
+      # No POLAR_* values: the tests replace Polar checkout with a test double.
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create baseline schema
+        run: node scripts/ci/apply-schema.js
+
+      - name: Run migrations
+        run: node src/database/migrate.js
+
+      - name: Integration tests
+        run: node --test --test-force-exit tests/integration.test.js
+
+      - name: Seed scripts run on a fresh schema
+        run: node src/scripts/masterSeed.js

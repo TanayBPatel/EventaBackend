@@ -1,28 +1,59 @@
 import { pool } from '../src/config/database.js';
 
 export const RESEARCH_EVENT_PREFIX = 'RESEARCH TEST - CONTENTION';
+export const RESEARCH_ORGANIZER_EMAIL = 'research-organizer@eventa.test';
 
 /**
- * Seeds a dedicated future research event with fresh available seats
- * using existing Supabase PostgreSQL schema and conventions.
+ * Make sure the reference rows the fixture hangs off exist. On a long-lived
+ * database (e.g. Supabase) these are already there and nothing is inserted;
+ * on a fresh database (Docker Compose, CI) one of each is created.
+ */
+async function ensureReferenceData() {
+  await pool.query(
+    `INSERT INTO cities (name, state, country)
+     SELECT 'Mumbai', 'Maharashtra', 'India'
+     WHERE NOT EXISTS (SELECT 1 FROM cities WHERE is_active = true)
+     ON CONFLICT (name) DO UPDATE SET is_active = true`
+  );
+  await pool.query(
+    `INSERT INTO categories (name, slug)
+     SELECT 'Tech Conference', 'tech-conference'
+     WHERE NOT EXISTS (SELECT 1 FROM categories)
+     ON CONFLICT DO NOTHING`
+  );
+  await pool.query(
+    `INSERT INTO users (email, name, role)
+     SELECT $1, 'Research Organizer', 'ORGANIZER'
+     WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'ORGANIZER')
+     ON CONFLICT (email) DO NOTHING`,
+    [RESEARCH_ORGANIZER_EMAIL]
+  );
+}
+
+/**
+ * Seeds a dedicated future research event with fresh available seats.
+ * Works against an existing (Supabase) database or a fresh one built from
+ * src/database/schema.sql + src/database/migrate.js.
  */
 export async function seedResearchTestData() {
-  console.log('🌱 Seeding fresh research test event & seats in Supabase...');
+  console.log('🌱 Seeding fresh research test event & seats...');
+
+  await ensureReferenceData();
 
   // 1. Fetch cities, categories, and an organizer
   const [cityRes, catRes, orgRes] = await Promise.all([
-    pool.query(`SELECT id FROM cities WHERE is_active = true LIMIT 1`),
-    pool.query(`SELECT id FROM categories LIMIT 1`),
-    pool.query(`SELECT id FROM users WHERE role = 'ORGANIZER' LIMIT 1`),
+    pool.query(`SELECT id FROM cities WHERE is_active = true ORDER BY name LIMIT 1`),
+    pool.query(`SELECT id FROM categories ORDER BY name LIMIT 1`),
+    pool.query(`SELECT id FROM users WHERE role = 'ORGANIZER' ORDER BY created_at LIMIT 1`),
   ]);
 
-  if (cityRes.rows.length === 0 || catRes.rows.length === 0) {
-    throw new Error('Missing active cities or categories in database');
+  if (cityRes.rows.length === 0 || catRes.rows.length === 0 || orgRes.rows.length === 0) {
+    throw new Error('Missing active city, category or organizer in database');
   }
 
   const cityId = cityRes.rows[0].id;
   const categoryId = catRes.rows[0].id;
-  const organizerId = orgRes.rows[0]?.id || null;
+  const organizerId = orgRes.rows[0].id;
 
   // 2. Check if a dedicated research test event already exists
   const existing = await pool.query(

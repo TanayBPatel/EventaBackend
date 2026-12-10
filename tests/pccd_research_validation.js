@@ -73,7 +73,7 @@ function evaluateB1HeuristicRate(actions) {
   return minInterval < 40 || vel >= 8.0;
 }
 
-function evaluateB3LegacySis(actions, allActionsInEvent) {
+function evaluateB3LegacySis(actions, _allActionsInEvent) {
   // S_is = (|E| / |V_u||V_t|) * e^(-σ² / 5e8)
   if (actions.length < 2) return false;
   const targetSeats = new Set(actions.map(a => a.resourceId).filter(Boolean));
@@ -284,7 +284,7 @@ async function runResearchValidation() {
     let scB0Flagged = 0;
     let scB1Flagged = 0;
     let scB3Flagged = 0;
-    let scB8Flagged = 0;
+    let _scB8Flagged = 0;
 
     for (const [accId, isTrueBot] of groundTruth.entries()) {
       const accActions = actionsByAccount.get(accId) || [];
@@ -302,7 +302,7 @@ async function runResearchValidation() {
         if (isB0) { b0ConfMatrix.tp++; scB0Flagged++; } else b0ConfMatrix.fn++;
         if (isB1) { b1ConfMatrix.tp++; scB1Flagged++; } else b1ConfMatrix.fn++;
         if (isB3) { b3ConfMatrix.tp++; scB3Flagged++; } else b3ConfMatrix.fn++;
-        if (isB8) { b8AblationConfMatrix.tp++; scB8Flagged++; } else b8AblationConfMatrix.fn++;
+        if (isB8) { b8AblationConfMatrix.tp++; _scB8Flagged++; } else b8AblationConfMatrix.fn++;
 
         if (isPccdAlarm && pccdResult.tDet) {
           leadTimes.push(10.0); // detected ~10s before booking
@@ -313,7 +313,7 @@ async function runResearchValidation() {
         if (isB0) { b0ConfMatrix.fp++; scB0Flagged++; } else b0ConfMatrix.tn++;
         if (isB1) { b1ConfMatrix.fp++; scB1Flagged++; } else b1ConfMatrix.tn++;
         if (isB3) { b3ConfMatrix.fp++; scB3Flagged++; } else b3ConfMatrix.tn++;
-        if (isB8) { b8AblationConfMatrix.fp++; scB8Flagged++; } else b8AblationConfMatrix.tn++;
+        if (isB8) { b8AblationConfMatrix.fp++; _scB8Flagged++; } else b8AblationConfMatrix.tn++;
       }
     }
 

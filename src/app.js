@@ -25,7 +25,6 @@ import notificationsRoutes from './modules/notifications/routes.js';
 import marketplaceRoutes from './modules/marketplace/routes.js';
 import walletRoutes from './modules/wallet/routes.js';
 import researchRoutes from './modules/admin/researchRoutes.js';
-import { sendTestEmail } from './email/controller.js';
 
 import { setupBullBoard } from "./queue/ui/bullboard.js";
 //socket
@@ -37,31 +36,21 @@ import './queue/workers/workerNotification.js';
 import './queue/workers/workerEmail.js';
 
 import { createServer } from "http";
-import { Server } from "socket.io";
 
 const app = express();
 setupBullBoard(app);
 const httpServer = createServer(app);
 socketInit(httpServer);
 
-const allowedOrigins = new Set([
-  config.frontend.url,
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-]);
+// Shared allow-list (FRONTEND_URL + TRUSTED_ORIGINS, plus localhost:5173 dev
+// origins outside production). Also used by better-auth and Socket.io.
+const allowedOrigins = new Set(config.cors.origins);
 
 
 // Security middleware
 app.use(helmet());
 
 // CORS
-//replace when frontend is ready madhrchd
-// app.use(
-//   cors({
-//     origin: config.frontend.url,
-//     credentials: true,
-//   })
-// );
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -120,10 +109,6 @@ app.get('/api/ping', (req, res) => {
 
 // API Routes
 // Mount instrumented routes with optional auth + telemetry/interaction tracking
-app.use((req, res, next) => {
-  console.log(`[DEBUG] Request: ${req.method} ${req.url}`);
-  next();
-});
 app.use('/api/events', optionalAuth, telemetryLogger, eventsRoutes);
 app.use('/api/bookings', bookingsRoutes);
 app.use('/api/tickets', ticketsRoutes);
@@ -134,7 +119,6 @@ app.use('/api/home', optionalAuth, homeRoutes);
 app.use('/api/search', optionalAuth, telemetryLogger, interactionTracker, searchRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/admin/research', researchRoutes);
-app.use("/send", sendTestEmail);
 
 // Cities and Categories (simple routes)
 app.get('/api/cities', async (req, res, next) => {

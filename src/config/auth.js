@@ -2,14 +2,35 @@ import { betterAuth } from "better-auth";
 import { polar, checkout, webhooks } from "@polar-sh/better-auth";
 import { Polar } from "@polar-sh/sdk";
 import { pool } from "./database.js";
-import bcrypt from "bcrypt";
+import { hashPassword, verifyPassword } from "../utils/passwordHash.js";
+import { config } from "./env.js";
 
 const polarClient = new Polar({
   accessToken: process.env.POLAR_ACCESS_TOKEN,
   server: "sandbox",
 });
 
+// Polar is optional for local development. Without POLAR_ACCESS_TOKEN the
+// plugin would try to create a Polar customer on every sign-up and fail it.
+export const polarEnabled = Boolean(process.env.POLAR_ACCESS_TOKEN);
+if (!polarEnabled) {
+  console.warn(
+    "[auth] POLAR_ACCESS_TOKEN is not set: Polar customer sync and checkout are disabled."
+  );
+}
+
+// Secrets, base URL, origins and cookie flags come from src/config/env.js,
+// which fails fast in production when BETTER_AUTH_SECRET is missing/placeholder.
+const cookieAttributes = {
+  secure: config.cookies.secure,
+  sameSite: config.cookies.sameSite,
+  httpOnly: true,
+  path: "/",
+};
+
 export const auth = betterAuth({
+  secret: config.betterAuth.secret,
+  baseURL: config.betterAuth.baseURL,
   database: pool,
   user: {
     modelName: "users",
@@ -38,6 +59,7 @@ export const auth = betterAuth({
     user: {
       create: {
         after: async (user) => {
+          if (!polarEnabled) return user;
           try {
             const customer = await polarClient.customers.getExternal({
               externalId: user.id,
@@ -74,16 +96,6 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 24 * 7, // 7 days
     updateAge: 60 * 60 * 24, // 1 day
-    cookie: {
-      name: "better-auth.session_token",
-      attributes: {
-        // CRITICAL for Localhost testing:
-        secure: false, 
-        sameSite: "lax",
-        httpOnly: true,
-        path: "/",
-      }
-    },
     fields: {
       userId: "user_id",
       expiresAt: "expires_at",
@@ -93,43 +105,38 @@ export const auth = betterAuth({
       updatedAt: "updated_at",
     },
   },
-  emailAndPassword: { 
+  emailAndPassword: {
     enabled: true,
-    async hash(password) {
-      return await bcrypt.hash(password, 10);
-    },
-    async verify(password, hash) {
-      return await bcrypt.compare(password, hash);
-    }
+    // better-auth only reads custom hashing from `emailAndPassword.password`.
+    // Accept both scrypt (better-auth sign-up) and bcrypt (seed scripts,
+    // legacy register) hashes so seeded demo accounts can sign in.
+    password: { hash: hashPassword, verify: verifyPassword },
   },
   advanced: {
     database: {
       generateId: "uuid"
     },
-    defaultCookieAttributes: {
-      secure: false,
-      sameSite: "lax",
-      path: "/",
-    }
+    // Secure cookies (and the "__Secure-" name prefix) follow COOKIE_SECURE,
+    // which defaults to true in production and false in local dev.
+    useSecureCookies: config.cookies.secure,
+    defaultCookieAttributes: cookieAttributes,
   },
-  plugins: [
-    polar({
-      client: polarClient,
-      organizationId: process.env.POLAR_ORGANIZATION_ID,
-      createCustomerOnSignUp: true,
-      use: [
-        checkout(),
-        webhooks({
-          secret: process.env.POLAR_WEBHOOK_SECRET,
+  plugins: polarEnabled
+    ? [
+        polar({
+          client: polarClient,
+          organizationId: process.env.POLAR_ORGANIZATION_ID,
+          createCustomerOnSignUp: true,
+          use: [
+            checkout(),
+            webhooks({
+              secret: process.env.POLAR_WEBHOOK_SECRET,
+            }),
+          ],
         }),
-      ],
-    }),
-  ],
-  // Add your frontend and backend URLs here
-  // trustedOrigins: ["http://localhost:5001", "http://localhost:3000",],
-  trustedOrigins: ["http://localhost:5050"],
-    cors: {
-        origin: "http://localhost:5050",
-        credentials: true
-    }
+      ]
+    : [],
+  // Same allow-list as Express CORS and Socket.io: FRONTEND_URL + TRUSTED_ORIGINS
+  // (+ localhost:5173 dev origins outside production). baseURL is trusted implicitly.
+  trustedOrigins: config.cors.origins,
 });

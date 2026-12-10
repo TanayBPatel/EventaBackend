@@ -1,0 +1,77 @@
+name: Feature request
+description: Suggest a new capability or an improvement to Eventa or one of its lib/* packages.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement. For changes to a research pillar (thresholds, formulas,
+        weights), please say how the change could be evaluated: Eventa keeps its results reproducible,
+        and such changes need matching updates to `docs/ALGORITHMS.md` and the unit tests.
+
+        To report a security vulnerability, do not open an issue; follow
+        [SECURITY.md](https://github.com/TanayBPatel/EventaBackend/blob/main/SECURITY.md) instead.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What problem are you trying to solve? Who runs into it, and when?
+      placeholder: When an event sells out, organizers cannot see how many requests the lock controller rejected.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior or API you would like. Include endpoint shapes, config keys, or function signatures if you have them in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches or workarounds you have considered, and why they fall short.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Eventa would this touch? Pick all that apply.
+      multiple: true
+      options:
+        - Bookings & adaptive locking
+        - Bot detection / PCCD
+        - Tickets & TOTP QR
+        - Search & ranking
+        - Auth
+        - Payments / webhooks
+        - Queues / notifications
+        - Research API
+        - lib/* packages
+        - Docs
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Links to papers, related issues, benchmarks, or prior art.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      description: See [CONTRIBUTING.md](https://github.com/TanayBPatel/EventaBackend/blob/main/CONTRIBUTING.md) for setup and PR conventions.
+      options:
+        - label: I am willing to open a pull request for this feature.
+          required: false

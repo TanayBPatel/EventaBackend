@@ -1,7 +1,7 @@
 import { pool } from '../src/config/database.js';
 import redis, { removeSeatLock } from '../src/config/redis.js';
 import { reserveSeats } from '../src/modules/bookings/service.js';
-import { resetActiveConnections, getRecentLockingMetrics } from '../src/modules/bookings/adaptiveController.js';
+import { resetActiveConnections } from '../src/modules/bookings/adaptiveController.js';
 import { seedResearchTestData } from './seed_research_test_data.js';
 
 const COLORS = {
@@ -169,4 +169,5 @@ async function runAdaptiveSpectrum() {
   }
 }
 
-runAdaptiveSpectrum();
+// BullMQ's Redis connection keeps the loop alive; exit with process.exitCode.
+runAdaptiveSpectrum().finally(() => setTimeout(() => process.exit(), 100));

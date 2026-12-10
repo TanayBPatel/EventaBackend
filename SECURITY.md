@@ -46,7 +46,7 @@ Out of scope:
 | Layer | Control |
 | :--- | :--- |
 | Transport | HTTPS in production; CORS allow-list |
-| Auth | better-auth sessions + JWT; bcrypt password hashing |
+| Auth | better-auth sessions; bcrypt password hashing |
 | Authorization | USER / ORGANIZER / ADMIN roles and ownership checks |
 | Input | `express-validator`, parameterized SQL, bounded request bodies |
 | Concurrency | Adaptive locks, `FOR UPDATE NOWAIT`, transactional writes |
@@ -61,9 +61,36 @@ Out of scope:
 
 - Never commit `.env` files, tokens, cookies, or connection strings.
 - Use `.env.example` as the only checked-in template.
-- Rotate `JWT_SECRET`, `MEILI_MASTER_KEY`, `POLAR_*`, and database credentials
-  if they are ever exposed.
+- Rotate `BETTER_AUTH_SECRET`, `MEILI_MASTER_KEY`, `POLAR_*`, and
+  database credentials if they are ever exposed. Rotating `BETTER_AUTH_SECRET`
+  signs everyone out.
 - CI runs with no production credentials.
+
+---
+
+## Deploying (production configuration)
+
+Set `NODE_ENV=production`. The server then fails fast at startup unless:
+
+- `BETTER_AUTH_SECRET` is set to a random value of at least
+  32 characters (e.g. `openssl rand -base64 48`). Placeholders such as the
+  values in `.env.example` are rejected. Outside production a missing secret is
+  replaced by a random per-process value with a warning; never rely on that.
+- `COOKIE_SAME_SITE=none` is only accepted together with secure cookies.
+
+Also:
+
+- **Origins.** Set `FRONTEND_URL` (and `TRUSTED_ORIGINS` for any additional
+  browser origins). This one list drives Express CORS, better-auth
+  `trustedOrigins`, and Socket.io. The `localhost:5173` dev origins are not
+  allowed in production.
+- **Base URL.** Set `BETTER_AUTH_URL` to the public HTTPS URL of the API.
+- **Cookies.** Session cookies are `Secure` (with the `__Secure-` prefix) and
+  `HttpOnly` in production. Serve the API over HTTPS. Keep `COOKIE_SAME_SITE=lax`
+  when the frontend and API share a site; use `none` only for a cross-site
+  deployment. Do not set `COOKIE_SECURE=false` in production.
+- **Research dashboard.** Leave `RESEARCH_DASHBOARD_PUBLIC` unset or `false`.
+  `true` exposes account names and emails via `/api/admin/research/*` to anyone.
 
 ---
 

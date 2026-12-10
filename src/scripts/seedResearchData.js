@@ -2,6 +2,7 @@ import pg from 'pg';
 import bcrypt from 'bcrypt';
 import dotenv from 'dotenv';
 import { nanoid } from 'nanoid';
+import { DEMO_ACCOUNTS, getSeedPassword, printSeedCredentials } from './seedAccounts.js';
 
 dotenv.config();
 
@@ -15,24 +16,35 @@ const randomInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + mi
 
 async function seed() {
   console.log('🚀 Starting deep comprehensive seed...');
+  const seedPassword = getSeedPassword(); // validate before touching the database
   const client = await pool.connect();
 
   try {
     await client.query('BEGIN');
 
     console.log('🧹 Clearing old data...');
-    await client.query(`
-      TRUNCATE TABLE 
-        public.audit_logs, public.booking_seats, public.marketplace_listings, 
-        public.qr_validation_log, public.search_rank_overrides, public.ticket_transfers, 
-        public.tickets, public.seats, public.seat_categories, public.user_activity_telemetry, 
-        public.user_activities, public.wallet_transactions, public.wallets, public.bookings, 
-        public.events, public.cities, public.categories, public.session, public.account, 
-        public.verification, public.users 
-      CASCADE;
-    `);
+    // Some older databases have extra tables (qr_validation_log,
+    // search_rank_overrides) that the schema in src/database/schema.sql does
+    // not create; truncate only the ones that exist so a fresh DB works too.
+    const seedTables = [
+      'audit_logs', 'booking_seats', 'marketplace_listings',
+      'qr_validation_log', 'search_rank_overrides', 'ticket_transfers',
+      'tickets', 'seats', 'seat_categories', 'user_activity_telemetry',
+      'user_activities', 'wallet_transactions', 'wallets', 'bookings',
+      'events', 'cities', 'categories', 'session', 'account',
+      'verification', 'users',
+    ];
+    const { rows: existing } = await client.query(
+      `SELECT t AS name FROM unnest($1::text[]) AS t WHERE to_regclass('public.' || t) IS NOT NULL`,
+      [seedTables]
+    );
+    await client.query(
+      `TRUNCATE TABLE ${existing.map((r) => `public."${r.name}"`).join(', ')} CASCADE;`
+    );
 
-    const hashedPwNormal = await bcrypt.hash('1234567890', 10);
+    // Named demo accounts use SEED_USER_PASSWORD (default: a clearly-demo value);
+    // generated bulk users get a throwaway password.
+    const hashedPwNormal = await bcrypt.hash(seedPassword.password, 10);
     const hashedPwLegacy = await bcrypt.hash('password123', 10);
 
     // 1. Cities (20+)
@@ -72,11 +84,11 @@ async function seed() {
     // 3. Users (Requested + Random = 20+)
     console.log('👤 Seeding 20+ users...');
     const specificUsers = [
-      { email: 'admin@gmail.com', name: 'Tanay Admin', role: 'ADMIN', balance: 1000000 },
-      { email: 'tanaybpatel@gmail.com', name: 'Tanay Patel', role: 'USER', balance: 50000 },
-      { email: 'rachit@gmail.com', name: 'Rachit User', role: 'USER', balance: 50000 },
-      { email: 'org@eventa.com', name: 'Premium Organizer', role: 'ORGANIZER', balance: 100000 },
-      { email: 'active@user.com', name: 'Active Buyer', role: 'USER', balance: 10000 }
+      { ...DEMO_ACCOUNTS.admin, balance: 1000000, demo: true },
+      { ...DEMO_ACCOUNTS.user, balance: 50000, demo: true },
+      { email: 'demo.user2@eventa.test', name: 'Demo User 2', role: 'USER', balance: 50000, demo: true },
+      { ...DEMO_ACCOUNTS.organizer, balance: 100000, demo: true },
+      { email: 'active.buyer@eventa.test', name: 'Active Buyer', role: 'USER', balance: 10000, demo: true }
     ];
 
     const allUsers = [...specificUsers];
@@ -95,7 +107,7 @@ async function seed() {
         INSERT INTO public.users (email, password, name, role, email_verified)
         VALUES ($1, $2, $3, $4, true)
         RETURNING id;
-      `, [u.email, u.email.includes('@gmail.com') ? hashedPwNormal : hashedPwLegacy, u.name, u.role]);
+      `, [u.email, u.demo ? hashedPwNormal : hashedPwLegacy, u.name, u.role]);
       
       const uid = res.rows[0].id;
       userIds.push(uid);
@@ -105,7 +117,7 @@ async function seed() {
       await client.query(`
         INSERT INTO public.account (id, account_id, provider_id, user_id, password, created_at, updated_at)
         VALUES ($1, $2, $3, $4, $5, $6, $7)
-      `, [nanoid(), u.email, 'credential', uid, u.email.includes('@gmail.com') ? hashedPwNormal : hashedPwLegacy, now, now]);
+      `, [nanoid(), u.email, 'credential', uid, u.demo ? hashedPwNormal : hashedPwLegacy, now, now]);
 
       const walletRes = await client.query(`
         INSERT INTO public.wallets (user_id, balance, currency)
@@ -213,6 +225,8 @@ async function seed() {
 
     await client.query('COMMIT');
     console.log('✅ Deep seed completed successfully!');
+    printSeedCredentials(specificUsers, seedPassword);
+    console.log(`  (${allUsers.length - specificUsers.length} generated userN@example.com accounts use the throwaway password 'password123')`);
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('❌ Seed failed:', err);

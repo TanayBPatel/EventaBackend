@@ -2,8 +2,12 @@ import bcrypt from 'bcrypt';
 import { execSync } from 'child_process';
 import { pool } from '../config/database.js';
 import { generateSharedSecretSeed } from '../utils/totpGenerator.js';
+import { DEMO_ACCOUNTS, getSeedPassword, printSeedCredentials } from './seedAccounts.js';
 
 const SALT_ROUNDS = 10;
+
+// Demo accounts on the reserved .test TLD; password from SEED_USER_PASSWORD.
+const SEED_USERS = [DEMO_ACCOUNTS.user, DEMO_ACCOUNTS.organizer, DEMO_ACCOUNTS.admin];
 
 async function ensureColumns() {
   const queries = [
@@ -49,11 +53,8 @@ async function seedCitiesAndCategories() {
 }
 
 async function createUsers() {
-  const users = [
-    { email: 'rachitchheda16@gmail.com', password: '1234567890', role: 'USER' },
-    { email: 'organizer@example.com', password: 'orgpassword', role: 'ORGANIZER' },
-    { email: 'admin@example.com', password: 'adminpassword', role: 'ADMIN' },
-  ];
+  const users = SEED_USERS;
+  const { password: seedPassword } = getSeedPassword();
   // detect password column
   const colsRes = await pool.query("SELECT column_name FROM information_schema.columns WHERE table_name='users'");
   const cols = colsRes.rows.map(r => r.column_name);
@@ -64,16 +65,16 @@ async function createUsers() {
   for (const u of users) {
     const exists = await pool.query('SELECT id FROM users WHERE email=$1', [u.email]);
     if (exists.rows.length > 0) continue;
-    const hash = await bcrypt.hash(u.password, SALT_ROUNDS);
+    const hash = await bcrypt.hash(seedPassword, SALT_ROUNDS);
 
     const insertCols = ['email', pwCol || 'password_hash', nameCol || 'name', 'role', metaCol || 'metadata'].filter(Boolean);
-    const values = [u.email, hash, u.email.split('@')[0], u.role, { seeded: true }];
+    const values = [u.email, hash, u.name, u.role, { seeded: true }];
     const params = values.map((_,i)=>`$${i+1}`).join(',');
 
     await pool.query(`INSERT INTO users (${insertCols.join(',')}) VALUES (${params})`, values);
   }
 
-  const res = await pool.query("SELECT id, email, role FROM users WHERE email IN ('rachitchheda16@gmail.com','organizer@example.com','admin@example.com')");
+  const res = await pool.query('SELECT id, email, role FROM users WHERE email = ANY($1::text[])', [SEED_USERS.map(u => u.email)]);
   const map = {};
   for (const r of res.rows) map[r.role] = r;
   return map;
@@ -83,8 +84,7 @@ async function createEventsAndSeats() {
   // fetch city ids and category ids
   const cities = (await pool.query('SELECT id FROM cities LIMIT 7')).rows.map(r=>r.id);
   const categories = (await pool.query('SELECT id FROM categories LIMIT 7')).rows.map(r=>r.id);
-  const seatCatRes = await pool.query('SELECT id, name FROM seat_categories');
-  const seatCatMap = Object.fromEntries(seatCatRes.rows.map(r=>[r.name,r.id]));
+  await pool.query('SELECT id, name FROM seat_categories');
 
   const events = [];
   const now = Date.now();
@@ -178,6 +178,7 @@ async function createBookingsAndTickets(usersMap, eventIds) {
 
 async function main() {
   console.log('Seeding master data...');
+  getSeedPassword(); // fail fast if SEED_USER_PASSWORD is too short
   await ensureColumns();
   await seedCitiesAndCategories();
   const users = await createUsers();
@@ -192,6 +193,7 @@ async function main() {
   }
 
   console.log('Master seed completed.');
+  printSeedCredentials(SEED_USERS, getSeedPassword());
   process.exit(0);
 }
 

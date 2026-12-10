@@ -6,8 +6,13 @@
 import express from 'express';
 import { analyzeBehavioralGraph } from '../../utils/botDetectionEngine.js';
 import { getRecentLockingMetrics } from '../bookings/adaptiveController.js';
+import { researchAccess } from '../../middleware/adminAccess.js';
 
 const researchRoutes = express.Router();
+
+// These endpoints return per-account names, emails and intent scores:
+// ADMIN only unless RESEARCH_DASHBOARD_PUBLIC=true (local demo).
+researchRoutes.use(researchAccess());
 
 /**
  * GET /api/admin/research/bot-analysis
@@ -90,7 +95,6 @@ researchRoutes.get('/bot-analysis', async (req, res) => {
            WHERE a.run_id = $1`,
           [runId]
         );
-        const alarmedAccounts = new Set(alarmsRes.rows.map(r => r.account_id));
 
         // 3. Fetch outcomes
         const outcomesRes = await pool.query(
@@ -370,7 +374,6 @@ researchRoutes.get('/pccd-analysis', async (req, res) => {
 
     const activeRun = runRes.rows[0];
     const targetRunId = activeRun.run_id;
-    const targetEventId = activeRun.event_id;
 
     const edgesRes = await pool.query(
       `SELECT e.account_u, e.account_v, e.n_trials, e.n_hits, e.ln_e, e.top_hits_json,

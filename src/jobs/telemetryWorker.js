@@ -30,7 +30,7 @@ const telemetryWorker = new Worker(
         console.log(`✅ Logged telemetry: user=${userId.substring(0, 8)}, event=${eventId.substring(0, 8)}, action=${actionType}`);
       } else if (name === 'interaction:event') {
         // Insert into user_activities
-        const { userId, sessionId, eventId, actionType, timestamp, ipHash, userAgentHash, metadata } = data;
+        const { userId, sessionId, eventId, actionType, timestamp } = data;
 
         if (!eventId) {
           console.warn('interaction:event missing eventId, skipping');

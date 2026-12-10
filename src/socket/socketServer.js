@@ -1,5 +1,5 @@
 import { Server } from "socket.io";
-import authnigga from './middleware.js';
+import socketAuth from './middleware.js';
 import Redis from 'ioredis';
 import { config } from '../config/env.js';
 
@@ -8,12 +8,13 @@ export let io;
 export const socketInit = (server) => {
   io = new Server(server, {
     cors: { 
-      origin: config.frontend.url,
+      // Same allow-list as Express CORS and better-auth trustedOrigins.
+      origin: config.cors.origins,
       credentials: true  
     }
   });
 
-  io.use(authnigga);
+  io.use(socketAuth);
 
   const subscriber = new Redis(config.redis.url, {
     maxRetriesPerRequest: null
