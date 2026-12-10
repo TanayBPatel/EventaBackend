@@ -1,5 +1,5 @@
 import express from 'express';
-import { body, param, query } from 'express-validator';
+import { body, param } from 'express-validator';
 import { validate } from '../../middleware/validator.js';
 import { authenticate, authorize } from '../../middleware/auth.js';
 import * as eventsController from './controller.js';

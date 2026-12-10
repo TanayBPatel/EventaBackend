@@ -1,6 +1,5 @@
 import { pool } from '../../config/database.js';
 import { hashPassword, comparePassword } from '../../utils/encryption.js';
-import { generateToken } from '../../utils/jwt.js';
 import { AppError } from '../../middleware/errorHandler.js';
 
 export const createUser = async (userData) => {
@@ -26,31 +25,6 @@ export const createUser = async (userData) => {
   );
   
   return result.rows[0];
-};
-
-export const loginUser = async (email, password) => {
-  const result = await pool.query(
-    'SELECT * FROM users WHERE email = $1',
-    [email]
-  );
-  
-  if (result.rows.length === 0) {
-    throw new AppError('Invalid credentials', 401);
-  }
-  
-  const user = result.rows[0];
-  
-  const isPasswordValid = await comparePassword(password, user.password);
-  
-  if (!isPasswordValid) {
-    throw new AppError('Invalid credentials', 401);
-  }
-  
-  const token = generateToken({ userId: user.id, role: user.role });
-  
-  delete user.password;
-  
-  return { user, token };
 };
 
 export const getUserById = async (userId) => {

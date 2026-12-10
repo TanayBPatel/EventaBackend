@@ -1,7 +1,7 @@
 import { pool, transaction } from '../../config/database.js';
 import { polar } from "../../config/polar.js";
 import { AppError } from '../../middleware/errorHandler.js';
-import { setSeatLock, getSeatLock, removeSeatLock } from '../../config/redis.js';
+import { setSeatLock, removeSeatLock } from '../../config/redis.js';
 import { config } from '../../config/env.js';
 import { nanoid } from 'nanoid';
 import { sendBookingConfirmation } from '../../utils/emailService.js';
@@ -134,7 +134,6 @@ export const reserveSeats = async (userIdOrOptions, eventIdParam, seatIdsParam, 
     }
 
     // 4. DATABASE TRANSACTION (POSTGRES / SUPABASE IS FINAL SOURCE OF TRUTH)
-    const dbStart = Date.now();
     const result = await transaction(async (client) => {
       // Set short statement timeout under contention to fail fast and prevent pool starvation
       const timeoutMs = lockStrategy === 'HARD' ? 2000 : 5000;

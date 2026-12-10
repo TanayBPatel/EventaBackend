@@ -164,7 +164,7 @@ export const buyTicket = async (listingId, buyerId, buyerEmail, useWallet = fals
   return checkout.url;
 };
 
-export const executeMarketplaceTransfer = async (listingId, paymentId) => {
+export const executeMarketplaceTransfer = async (listingId, _paymentId) => {
   return await transaction(async (client) => {
     // 1. Get Listing & Verify
     const listingResult = await client.query(

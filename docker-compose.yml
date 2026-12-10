@@ -1,0 +1,70 @@
+# Local development stack for the Eventa backend.
+#
+#   docker compose up -d                      # Postgres + Redis
+#   docker compose --profile search up -d     # ... plus MeiliSearch
+#   docker compose down -v                    # stop and wipe all data
+#
+# Ports and credentials match .env.example. These are throwaway development
+# values only -- never reuse them for a deployed environment.
+#
+# On first start (empty volume) Postgres applies src/database/schema.sql,
+# the baseline schema. Afterwards run `npm run migrate` to apply the
+# incremental patches in src/database/migrate.js.
+
+name: eventa
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: eventa
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./src/database/schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d eventa"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Optional: the app falls back to PostgreSQL search when MeiliSearch is absent.
+  meilisearch:
+    image: getmeili/meilisearch:v1.10
+    profiles: ["search"]
+    restart: unless-stopped
+    environment:
+      MEILI_ENV: development
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-eventa-dev-master-key-change-me}
+    ports:
+      - "7700:7700"
+    volumes:
+      - meili-data:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --spider http://127.0.0.1:7700/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
+  redis-data:
+  meili-data:

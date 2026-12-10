@@ -70,7 +70,7 @@ export async function fetchRecentTelemetry(minutesBack = 1440) {
  * @returns {Promise<Object>} { allowed: boolean, isBot: boolean, riskScore: number, riskLevel: string, signals: Object, reasons: Array }
  */
 export async function evaluateBookingRisk(context, options = {}) {
-  const { userId, eventId, seatIds = [], ipHash, userAgentHash } = context;
+  const { userId, eventId, seatIds = [], ipHash } = context;
 
   const signals = {
     isHistoricallyFlagged: false,

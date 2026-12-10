@@ -20,13 +20,20 @@
     "demo:professor": "node scripts/seed_bot_research_demo.js",
     "demo:professor-reset": "node scripts/reset_bot_research_demo.js",
     "demo:pccd": "node scripts/seed_pccd_demo.js",
-    "test": "node --test tests/lib.test.js tests/admin_access.test.js",
+    "test": "node --test tests/lib.test.js tests/admin_access.test.js tests/config_security.test.js tests/password_hash.test.js tests/unit_pillars.test.js",
     "test:unit": "node --test tests/lib.test.js",
     "test:pillars": "node --test tests/unit_pillars.test.js",
     "test:regression": "node --test tests/regression_search_and_lifecycle.test.js",
-    "test:security": "node --test tests/admin_access.test.js",
+    "test:security": "node --test tests/admin_access.test.js tests/config_security.test.js tests/password_hash.test.js",
+    "test:integration": "node --test --test-force-exit tests/integration.test.js",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "db:up": "docker compose up -d --wait postgres redis",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d --wait postgres redis",
+    "db:schema": "node scripts/ci/apply-schema.js",
     "test:pccd": "node tests/test_pccd_engine.js",
-    "test:all": "npm run test:unit && npm run test:security && npm run test:pccd",
+    "test:all": "npm test && npm run test:pccd",
     "pack:libs": "npm pack --dry-run --workspace @tanaybpatel/adaptive-locking && npm pack --dry-run --workspace @tanaybpatel/bot-detection && npm pack --dry-run --workspace @tanaybpatel/totp-qr && npm pack --dry-run --workspace @tanaybpatel/intent-ranking",
     "benchmark:pccd": "node tests/pccd_research_validation.js",
     "jobs:seats": "node src/jobs/seatReleaser.js",
@@ -77,7 +84,6 @@
     "helmet": "^7.1.0",
     "http": "^0.0.1-security",
     "ioredis": "^5.9.1",
-    "jsonwebtoken": "^9.0.2",
     "meilisearch": "^0.37.0",
     "morgan": "^1.10.0",
     "nanoid": "^5.0.4",
@@ -91,6 +97,9 @@
     "zod": "^4.3.4"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0",
     "nodemon": "^3.0.2"
   }
 }

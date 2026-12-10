@@ -1,4 +1,4 @@
-import {app,httpServer} from './app.js';
+import {httpServer} from './app.js';
 import { config } from './config/env.js';
 import { pool } from './config/database.js';
 
@@ -28,10 +28,9 @@ const server = httpServer.listen(PORT, () => {
   console.log('   GET    /api/home/trending');
   console.log('   GET    /api/cities');
   console.log('   GET    /api/categories');
-  console.log('\n👤 Test accounts (after seeding):');
-  console.log('   Admin: admin@eventbooking.com / admin123');
-  console.log('   Organizer: organizer@eventbooking.com / organizer123');
-  console.log('   User: user@eventbooking.com / user123\n');
+  console.log('\n👤 Demo accounts (after `npm run seed`):');
+  console.log('   demo.admin@eventa.test, demo.organizer@eventa.test, demo.user@eventa.test');
+  console.log('   Password: SEED_USER_PASSWORD at seed time (see README "Demo accounts")\n');
 });
 
 // Graceful shutdown

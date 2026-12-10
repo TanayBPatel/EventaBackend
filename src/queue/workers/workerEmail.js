@@ -72,7 +72,7 @@ new Worker(
           });
           break;
           
-        default:
+        default: {
           console.log(`⚠️ Unknown email job type: ${name}`);
           // Fallback to old behavior for compatibility
           const { userId, title, startTime, email } = data;
@@ -81,6 +81,7 @@ new Worker(
             const message = `Event for UserId: ${userId}, Event title: ${title}, will start at ${startTime}`;
             await sendTestEmail(email, subject, message);
           }
+        }
       }
       
       console.log(`✅ Email sent successfully: ${name}`);

@@ -138,7 +138,6 @@ export const sendQRReadyEmail = async (email, qrDetails) => {
 };
 
 export const sendWalletEmail = async (email, walletDetails) => {
-  const transactionType = walletDetails.type === 'CREDIT' ? 'credited to' : 'debited from';
   const emoji = walletDetails.type === 'CREDIT' ? '💰' : '💸';
   
   const html = `

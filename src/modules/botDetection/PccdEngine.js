@@ -201,9 +201,8 @@ export class PccdEngine {
   /**
    * Ingest a single scarce action streaming
    */
-  async ingestAction(action, options = {}) {
+  async ingestAction(action, _options = {}) {
     const {
-      runId = null,
       eventId,
       accountId,
       tRelMs,
@@ -211,8 +210,6 @@ export class PccdEngine {
       actionType,
       resourceId,
       sectionId,
-      metadata = {},
-      dataOrigin = 'syn_legit',
     } = action;
 
     const state = this.getEventState(eventId, serverTsMs - tRelMs);
@@ -255,10 +252,8 @@ export class PccdEngine {
 
         // Check if account already acted in bin
         const actionKey = `${b}:${accountId}`;
-        let isFirstInBin = false;
         if (!idx.firstActions.has(actionKey)) {
           idx.firstActions.set(actionKey, { cell, ts: t, actionType, resourceId });
-          isFirstInBin = true;
 
           // Record cell in bin
           const cellKey = `${b}:${cell}`;
@@ -309,7 +304,7 @@ export class PccdEngine {
           }
 
           // Update existing tracked pairs that were co-active in this bin but chose different cells (Miss)
-          for (const [pKey, pairData] of state.trackedPairs.entries()) {
+          for (const [, pairData] of state.trackedPairs.entries()) {
             if (pairData.u === accountId || pairData.v === accountId) {
               const otherAcc = pairData.u === accountId ? pairData.v : pairData.u;
               if (!coAccounts.has(otherAcc)) {
@@ -378,7 +373,7 @@ export class PccdEngine {
     let sumExcess = 0;
     const partnerPairs = [];
 
-    for (const [pKey, pair] of state.trackedPairs.entries()) {
+    for (const [, pair] of state.trackedPairs.entries()) {
       if (pair.u === accountId || pair.v === accountId) {
         const partnerId = pair.u === accountId ? pair.v : pair.u;
         // Exact pairwise difference (unclamped): retains negative offsets to preserve supermartingale under H0
@@ -505,7 +500,7 @@ export class PccdEngine {
   /**
    * Snapshot current analysis for API and Dashboard
    */
-  getAnalysisSnapshot(eventId, options = {}) {
+  getAnalysisSnapshot(eventId, _options = {}) {
     const state = this.eventStates.get(eventId);
     if (!state) {
       return {
@@ -541,7 +536,7 @@ export class PccdEngine {
 
     // Filter coordination edges with ln E >= display threshold (ln 20)
     const coordinationEdges = [];
-    for (const [pKey, pair] of state.trackedPairs.entries()) {
+    for (const [, pair] of state.trackedPairs.entries()) {
       if (pair.lnE >= this.displayThresholdNats) {
         coordinationEdges.push({
           u: pair.u,
@@ -580,7 +575,7 @@ export class PccdEngine {
 
     try {
       // 1. Persist pair evidence
-      for (const [pKey, pair] of state.trackedPairs.entries()) {
+      for (const [, pair] of state.trackedPairs.entries()) {
         if (pair.lnE > 0.1) {
           const totalTrials = Array.from(pair.trialsByScaleRes.values()).reduce((sum, t) => sum + t.n, 0);
           const totalHits = Array.from(pair.trialsByScaleRes.values()).reduce((sum, t) => sum + t.h, 0);

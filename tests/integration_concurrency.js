@@ -126,7 +126,8 @@ async function runConcurrencyExperiment() {
 }
 
 runConcurrencyExperiment().then(() => {
-  setTimeout(() => process.exit(0), 100);
+  // Use process.exitCode (set to 1 on failure); BullMQ/Redis handles keep the loop alive.
+  setTimeout(() => process.exit(), 100);
 }).catch(err => {
   console.error(err);
   process.exit(1);

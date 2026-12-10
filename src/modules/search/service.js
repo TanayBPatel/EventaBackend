@@ -83,8 +83,11 @@ export const searchEvents = async (filters, context = {}) => {
     
     const results = await meiliSearchEvents(query, searchFilters);
 
-    // If MeiliSearch produced results or answered successfully
-    if (results && Array.isArray(results.hits)) {
+    // Use MeiliSearch only when it produced hits. src/config/meilisearch.js
+    // swallows connection errors and returns `{ hits: [] }`, so an empty
+    // result is indistinguishable from "MeiliSearch is down" and must fall
+    // through to PostgreSQL (otherwise the fallback never runs).
+    if (results && Array.isArray(results.hits) && results.hits.length > 0) {
       const normalizedHits = results.hits.map(hit => ({
         ...hit,
         start_date: hit.start_date || hit.startDate,
@@ -109,7 +112,7 @@ export const searchEvents = async (filters, context = {}) => {
       };
     }
 
-    throw new Error('MeiliSearch returned empty response object');
+    throw new Error('MeiliSearch returned no hits');
   } catch (error) {
     console.warn('MeiliSearch Cloud unavailable or empty, falling back to PostgreSQL:', error.message);
     

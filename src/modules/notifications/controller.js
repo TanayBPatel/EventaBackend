@@ -64,7 +64,7 @@ export const sendTestNotification = async (req, res, next) => {
     const usersResult = await pool.query('SELECT id FROM users');
     const userIds = usersResult.rows.map(r => r.id);
 
-    const notifications = await Promise.all(userIds.map(userId => 
+    await Promise.all(userIds.map(userId => 
       notificationsService.createNotification(
         userId,
         'Global System Sync',

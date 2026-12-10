@@ -174,4 +174,5 @@ async function runQRIntegrationSuite() {
   }
 }
 
-runQRIntegrationSuite();
+// BullMQ's Redis connection keeps the loop alive; exit with process.exitCode.
+runQRIntegrationSuite().finally(() => setTimeout(() => process.exit(), 100));

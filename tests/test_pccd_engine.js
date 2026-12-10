@@ -9,7 +9,7 @@
  * 5. Ville's Stopping Boundary & Label Isolation
  */
 
-import { PccdEngine, RHO_GRID, SCALES_SEC, RESOLUTIONS } from '../src/modules/botDetection/PccdEngine.js';
+import { PccdEngine } from '../src/modules/botDetection/PccdEngine.js';
 
 function assert(condition, message) {
   if (!condition) {

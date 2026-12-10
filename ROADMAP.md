@@ -33,7 +33,7 @@ of scope for now. The detailed audit lives in
 
 ### Shipped
 
-- [x] JWT + better-auth sessions with USER / ORGANIZER / ADMIN roles
+- [x] better-auth sessions with USER / ORGANIZER / ADMIN roles
 - [x] Event, seat, booking, ticket, transfer, and marketplace flows
 - [x] Polar checkout + signed webhooks with idempotent confirmation
 - [x] MeiliSearch search with PostgreSQL fallback

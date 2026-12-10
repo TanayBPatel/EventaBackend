@@ -41,7 +41,7 @@ The four modules are deliberately **extractable**. They live in `lib/` as publis
 - **Async backbone** — BullMQ + Redis workers for email, notifications, telemetry, and scheduled jobs.
 - **Wallet & resale** — double-entry ledger, row-level locking, ticket invalidation/re-issue on resale.
 - **Observability** — structured audit logs, scan logs, contention metrics, and research endpoints.
-- **Security** — JWT/better-auth sessions, bcrypt, Helmet, CORS allow-list, parameterized SQL, signed QR payloads.
+- **Security** — better-auth sessions, bcrypt, Helmet, CORS allow-list, parameterized SQL, signed QR payloads.
 - **Research tooling** — seeds, benchmarks, ablations, and dashboards under `tests/`, `scripts/`, and `/api/admin/research/*`.
 
 ---
@@ -79,8 +79,8 @@ The full data-flow, telemetry pipeline, and deployment views are in [`docs/ARCHI
 ### Prerequisites
 
 - **Node.js 20+** (see `.nvmrc`)
-- **PostgreSQL 14+** (local or Supabase)
-- **Redis 6+** (adaptive locking + BullMQ)
+- **PostgreSQL 14+** and **Redis 6+**, or just **Docker**: `npm run db:up`
+  starts both from [`docker-compose.yml`](docker-compose.yml)
 - **MeiliSearch** (optional — search falls back to PostgreSQL)
 
 ### 1. Install
@@ -88,16 +88,20 @@ The full data-flow, telemetry pipeline, and deployment views are in [`docs/ARCHI
 ```bash
 git clone https://github.com/TanayBPatel/EventaBackend.git
 cd EventaBackend
-cp .env.example .env      # fill in DATABASE_URL, REDIS_URL, JWT_SECRET
+cp .env.example .env      # defaults match docker-compose; set BETTER_AUTH_SECRET
 npm install
 ```
 
 ### 2. Prepare the database
 
 ```bash
+npm run db:up             # Postgres 16 + Redis 7 (loads src/database/schema.sql)
 npm run migrate           # additive, non-destructive schema patches
 npm run seed              # cities, categories, demo users, sample events
 ```
+
+Using your own Postgres (e.g. Supabase)? Run `npm run db:schema` before
+`npm run migrate` to create the base tables.
 
 ### 3. Run
 
@@ -110,11 +114,19 @@ Production-style start (no watcher): `npm start`.
 
 ### Demo accounts (after `npm run seed`)
 
-| Role | Email | Password |
-| :--- | :--- | :--- |
-| User | `rachitchheda16@gmail.com` | `1234567890` |
-| Organizer | `organizer@example.com` | `orgpassword` |
-| Admin | `admin@example.com` | `adminpassword` |
+| Role | Email |
+| :--- | :--- |
+| User | `demo.user@eventa.test` |
+| Organizer | `demo.organizer@eventa.test` |
+| Admin | `demo.admin@eventa.test` |
+
+All demo accounts share one password, taken from `SEED_USER_PASSWORD` when you run
+the seed (minimum 8 characters). If it is unset, the seed uses the default
+`eventa-demo-password` and prints it at the end of the run.
+
+```bash
+SEED_USER_PASSWORD='choose-your-own-password' npm run seed
+```
 
 > These are local demo credentials. Change them before exposing any deployment.
 
@@ -210,7 +222,7 @@ const { strategy } = decideLockStrategyFromSignals({
 | Search | **MeiliSearch** | Typo-tolerant full-text search |
 | Queues | **BullMQ** | Email, notifications, telemetry workers |
 | Realtime | **Socket.IO** | Live notifications / scan updates |
-| Auth | **JWT + better-auth + bcrypt** | Sessions and RBAC |
+| Auth | **better-auth + bcrypt** | Sessions and RBAC |
 | Payments | **Polar** | Checkout + signed webhooks |
 | Docs | **Markdown + Mermaid** | Architecture and algorithms |
 
@@ -257,6 +269,7 @@ const { strategy } = decideLockStrategyFromSignals({
 | [`docs/VERIFICATION.md`](docs/VERIFICATION.md) | Requirements traceability checklist for reviewers |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Setup, research scripts, telemetry environment, PR process |
 | [`SECURITY.md`](SECURITY.md) | Threat model and vulnerability reporting |
+| [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Community standards and how to report conduct issues |
 | [`docs/VIVA_HIGHLIGHTS.md`](docs/VIVA_HIGHLIGHTS.md) | Concise technical talking points |
 | [`docs/LITERATURE_REVIEW.md`](docs/LITERATURE_REVIEW.md) | Research gap analysis |
 
@@ -266,9 +279,11 @@ const { strategy } = decideLockStrategyFromSignals({
 
 Every push and pull request runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
-1. Install with `npm ci`
-2. Run the zero-dependency module tests (`npm test`)
-3. Run the PCCD invariants (`npm run test:pccd`)
+1. Lint with ESLint (`npm run lint`)
+2. Run the unit, access-control and config tests (`npm test`) and the PCCD
+   invariants (`npm run test:pccd`) on Node 20 and 22
+3. Run the integration suite (`npm run test:integration`) and the seed scripts
+   against Postgres 16 + Redis 7 service containers
 
 ---
 
@@ -279,6 +294,7 @@ We welcome issues and pull requests. Start with
 scripts, the telemetry environment, and our review conventions.
 
 Please also read [`SECURITY.md`](SECURITY.md) before reporting a vulnerability.
+By participating, you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ---
 

@@ -29,9 +29,10 @@ export const authenticate = async (req, res, next) => {
       }
     }
 
-    console.log(`[AUTH] User authenticated: ${req.user.email} (role=${req.user.role})`);
+    // No per-request success log: it leaked user emails (PII) into logs.
     next();
   } catch (error) {
+    console.error('[AUTH] Session lookup failed:', error?.message);
     res.status(500).json({ success: false, message: 'Auth error' });
   }
 };
@@ -43,11 +44,20 @@ export const authorize = (...roles) => (req, res, next) => {
   next();
 };
 
+/**
+ * Attach req.user when a valid session exists; otherwise continue anonymously.
+ * Fails open: a session-store/DB error is logged and the request proceeds as
+ * anonymous instead of hanging or surfacing an unhandled rejection.
+ */
 export const optionalAuth = async (req, res, next) => {
-  const session = await auth.api.getSession({ headers: req.headers });
-  if (session) {
-    req.user = { ...session.user, id: session.user.id };
-    req.sessionId = session.id || session.sessionId || null;
+  try {
+    const session = await auth.api.getSession({ headers: req.headers });
+    if (session?.user) {
+      req.user = { ...session.user, id: session.user.id };
+      req.sessionId = session.id || session.sessionId || null;
+    }
+  } catch (error) {
+    console.warn('[AUTH] optionalAuth session lookup failed; continuing as anonymous:', error?.message);
   }
   next();
 };

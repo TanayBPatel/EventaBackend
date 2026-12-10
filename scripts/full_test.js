@@ -27,20 +27,25 @@ function log(msg, color = COLORS.reset) {
 // Global session storage (cookies)
 let USER_COOKIES = {};
 
+// Throwaway test accounts (registered on first run if login fails).
+// Polar's customer sync may reject reserved domains; if registration fails,
+// set TEST_EMAIL_DOMAIN to a domain you control.
+const TEST_EMAIL_DOMAIN = process.env.TEST_EMAIL_DOMAIN || 'example.com';
+
 const USERS = {
     user1: {
-        email: "fs21co005.rachitchheda@gmail.com",
+        email: `e2e.user1@${TEST_EMAIL_DOMAIN}`,
         password: "password123",
         role: "USER"
     },
     user2: {
-        email: `fs21co005.rachitchheda+u2_${Date.now()}@gmail.com`, 
+        email: `e2e.user2.${Date.now()}@${TEST_EMAIL_DOMAIN}`, // Unique email for each run
         password: "password123",
         name: "Racer User 2",
         role: "USER"
     },
     organizer: {
-        email: `fs21co005.rachitchheda+org_${Date.now()}@gmail.com`,
+        email: `e2e.org.${Date.now()}@${TEST_EMAIL_DOMAIN}`, // Unique email for each run
         password: "password123",
         name: "Test Organizer",
         role: "ORGANIZER"

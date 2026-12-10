@@ -16,7 +16,6 @@ import {
 import {
   getInteractionStrength,
   calculateRecencyWeight,
-  calculateSessionBoost,
   buildSessionBoostMap,
   rerankEvents,
 } from '../src/utils/rankingEngine.js';

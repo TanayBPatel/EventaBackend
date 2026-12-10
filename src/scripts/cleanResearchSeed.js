@@ -1,5 +1,4 @@
 import pg from 'pg';
-import bcrypt from 'bcrypt';
 import dotenv from 'dotenv';
 import { randomUUID } from 'crypto';
 

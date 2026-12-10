@@ -87,7 +87,8 @@ async function runSearchIntegrationSuite() {
       console.log(`  Top Event Title: "${fallbackRes.events[0].title}" (Score: ${fallbackRes.events[0].final_score || 'N/A'})`);
       console.log(`  ${COLORS.green}✅ Search mechanism operational with intent reranking.${COLORS.reset}`);
     } else {
-      console.log(`  ${COLORS.yellow}Notice: Fallback returned 0 matches for 'CONTENTION'.${COLORS.reset}`);
+      console.log(`  ${COLORS.red}❌ Search returned 0 matches for 'CONTENTION' (the research event should match).${COLORS.reset}`);
+      process.exitCode = 1;
     }
 
     // -------------------------------------------------------------
@@ -124,4 +125,4 @@ async function runSearchIntegrationSuite() {
   }
 }
 
-runSearchIntegrationSuite();
+runSearchIntegrationSuite().finally(() => setTimeout(() => process.exit(), 100));

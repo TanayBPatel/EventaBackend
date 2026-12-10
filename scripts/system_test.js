@@ -5,20 +5,26 @@ import fetch from 'node-fetch'; // Fallback for older node, but we use global fe
 
 const BASE_URL = 'http://127.0.0.1:5001/api';
 
+// Throwaway test accounts (registered on first run if login fails).
+// Polar's customer sync may reject reserved domains; if registration fails,
+// set TEST_EMAIL_DOMAIN to a domain you control.
+const TEST_EMAIL_DOMAIN = process.env.TEST_EMAIL_DOMAIN || 'example.com';
+
 const USERS = {
     user1: {
-        email: "fs21co005.rachitchheda@gmail.com",
+        email: `e2e.user1@${TEST_EMAIL_DOMAIN}`,
         password: "password123",
+        name: "Test User 1",
         role: "USER"
     },
     user2: {
-        email: "user2_bot@eventa.com",
+        email: `e2e.user2_bot@${TEST_EMAIL_DOMAIN}`,
         password: "password123",
         name: "Test User 2",
         role: "USER"
     },
     organizer: {
-        email: "organizer_bot@eventa.com",
+        email: `e2e.organizer_bot@${TEST_EMAIL_DOMAIN}`,
         password: "password123",
         name: "Test Organizer",
         role: "ORGANIZER"

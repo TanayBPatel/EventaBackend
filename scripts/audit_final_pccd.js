@@ -71,7 +71,7 @@ async function audit() {
     );
     console.log('-'.repeat(85));
 
-    let tp = 0, fp = 0, tn = 0, fn = 0;
+    let tp = 0, fp = 0;
     let blockedBots = 0;
     let leadTimeMs = null;
 
@@ -87,11 +87,9 @@ async function audit() {
 
       if (acc.label === 'BOT') {
         if (isAlarm) tp++;
-        else fn++;
         if (isBlocked) blockedBots++;
       } else {
         if (isAlarm) fp++;
-        else tn++;
       }
 
       let lead = 'N/A';

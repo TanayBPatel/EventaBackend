@@ -1,6 +1,5 @@
 import * as bookingsService from './service.js';
 import { logAudit } from '../../utils/logger.js';
-import { createEvent } from '../events/service.js';
 import {scheduleEventReminder} from '../../queue/controller.js'
 import { pool } from '../../config/database.js';
 
@@ -22,7 +21,6 @@ export const reserveSeats = async (req, res, next) => {
   try {
     const { eventId, seatIds } = req.body;
     const userId = req.user.id;
-    const userEmail = req.user.email; // Ensure your auth middleware passes email
     
     // Extract IP and UA hashes for in-path bot/scalper behavioral evaluation
     const crypto = await import('crypto');

@@ -177,7 +177,7 @@ export const validateOnlineMode = async (qrToken, eventId) => {
 };
 
 // Unified validate: detect payload format and route
-export const validateQRCode = async (qrPayload, eventId, scannerId) => {
+export const validateQRCode = async (qrPayload, eventId, _scannerId) => {
   if (!qrPayload || !eventId) {
     throw new AppError('qrPayload and eventId required', 400);
   }
