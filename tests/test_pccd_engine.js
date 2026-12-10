@@ -88,8 +88,20 @@ async function runTests() {
     seatCDF.push(accum);
   }
 
+  // Seeded PRNG (mulberry32) so the null-hypothesis simulations are
+  // reproducible: with Math.random() roughly 1 run in 100 drew a heavy-tail
+  // crowd and tripped the drift bound, making CI flaky.
+  let prngState = 0x5eed1234;
+  function seededRandom() {
+    prngState = (prngState + 0x6d2b79f5) | 0;
+    let t = prngState;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
   function pickRandomSeat() {
-    const r = Math.random();
+    const r = seededRandom();
     for (let i = 0; i < seatCDF.length; i++) {
       if (r <= seatCDF[i]) return `VIP-${i + 1}`;
     }
