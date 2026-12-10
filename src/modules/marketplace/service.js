@@ -164,52 +164,7 @@ export const buyTicket = async (listingId, buyerId, buyerEmail, useWallet = fals
   return checkout.url;
 };
 
-export const executeMarketplaceTransfer = async (listingId, _paymentId) => {
-  return await transaction(async (client) => {
-    // 1. Get Listing & Verify
-    const listingResult = await client.query(
-      `SELECT ml.*, t.user_id as current_owner_id
-       FROM marketplace_listings ml
-       JOIN tickets t ON ml.ticket_id = t.id
-       WHERE ml.id = $1 FOR UPDATE`,
-      [listingId]
-    );
-
-    if (listingResult.rows.length === 0) {
-      throw new AppError('Listing not found', 404);
-    }
-
-    const listing = listingResult.rows[0];
-
-    if (listing.status !== 'ACTIVE') {
-      console.warn(`Listing ${listingId} already processed. Status: ${listing.status}`);
-      return; // Idempotency
-    }
-
-    // 2. Mark Listing SOLD
-    await client.query(
-      "UPDATE marketplace_listings SET status = 'SOLD' WHERE id = $1",
-      [listingId]
-    );
-
-    // 3. Update Ticket Ownership (Transfer Logic)
-    // Note: In a real app, we'd get buyerId from metadata/webhook. 
-    // Here we assume the webhook/checkout flow handled user association or we trust the flow.
-    // BUT wait, we need the buyer ID to assign the ticket!
-    // Polar webhook gives us 'customer_id' or email. We need to resolve that to a user.
-    // For this implementation, we will fetch the latest checkout for this listing or rely on metadata.
-    // Since this function is called by webhook, let's assume we can't easily pass buyerId unless passed in args.
-    // Let's modify the signature to accept buyerId if available, or try to find it.
-    
-    // *Correction*: We need the Buyer ID to assign the ticket.
-    // In handleWebhook, we can extract buyerId from metadata if we added it there.
-    // I added `buyerId` to metadata in `buyTicket`. So we should extract it in webhook and pass it here.
-    
-    // For now, let's assume we update the logic to accept buyerId.
-  });
-};
-
-// Revised signature to include buyerId and optional existingClient
+// Completes a resale for every payment path (Polar webhook, wallet, dev simulation).
 export const completeMarketplacePurchase = async (listingId, buyerId, paymentId, existingClient = null) => {
   const operation = async (client) => {
     // 1. Fetch listing and ticket details
@@ -221,7 +176,12 @@ export const completeMarketplacePurchase = async (listingId, buyerId, paymentId,
        JOIN events e ON t.event_id = e.id
        JOIN users us ON t.user_id = us.id
        JOIN users ub ON ub.id = $2
-       WHERE ml.id = $1 FOR UPDATE`,
+       WHERE ml.id = $1
+       -- Lock only the listing and ticket. A bare FOR UPDATE also locks the
+       -- joined users/events rows, and creditSeller's in-app notification
+       -- (a separate pool connection inserting notifications.user_id -> users)
+       -- then waits on that lock forever: every resale deadlocked.
+       FOR UPDATE OF ml, t`,
       [listingId, buyerId]
     );
 
@@ -242,7 +202,14 @@ export const completeMarketplacePurchase = async (listingId, buyerId, paymentId,
     }
 
     // 2. Mark listing as SOLD
-    await client.query("UPDATE marketplace_listings SET status = 'SOLD' WHERE id = $1", [listingId]);
+    // Keep the payment reference (Polar order id, WALLET_..., or sim_...) so a
+    // resale can be traced back to its payment and reconciled.
+    await client.query(
+      `UPDATE marketplace_listings
+         SET status = 'SOLD', buyer_id = $2, payment_id = $3, sold_at = NOW()
+       WHERE id = $1`,
+      [listingId, buyerId, paymentId || null]
+    );
 
     // 3. ARCHIVE THE OLD TICKET (Seller loses access completely)
     await client.query(

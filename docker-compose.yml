@@ -27,7 +27,7 @@ services:
       - postgres-data:/var/lib/postgresql/data
       - ./src/database/schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d eventa"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d eventa"]
       interval: 5s
       timeout: 5s
       retries: 10

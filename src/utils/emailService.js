@@ -137,21 +137,42 @@ export const sendQRReadyEmail = async (email, qrDetails) => {
   return sendEmail(email, 'Your Event QR Code is Ready', html);
 };
 
-export const sendWalletEmail = async (email, walletDetails) => {
-  const emoji = walletDetails.type === 'CREDIT' ? '💰' : '💸';
-  
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+/**
+ * Builds the wallet transaction email. `type` is 'CREDIT' or 'DEBIT'; the
+ * subject and heading say which way the money moved.
+ */
+export const buildWalletEmail = ({ type, amount, message, reason } = {}) => {
+  const isCredit = String(type).toUpperCase() === 'CREDIT';
+  const direction = isCredit ? 'credited to' : 'debited from';
+  const emoji = isCredit ? '💰' : '💸';
+  const summary = `$${amount} ${direction} your Eventa wallet`;
+  const detail = message || (reason ? `${summary}. Reason: ${reason}` : summary);
+
   const html = `
-    <h1>Wallet Transaction ${emoji}</h1>
-    <p>${walletDetails.message}</p>
+    <h1>${escapeHtml(summary)} ${emoji}</h1>
+    <p>${escapeHtml(detail)}</p>
     <h3>Transaction Details:</h3>
     <ul>
-      <li>Amount: $${walletDetails.amount}</li>
-      <li>Type: ${walletDetails.type}</li>
+      <li>Amount: $${escapeHtml(amount)}</li>
+      <li>Type: ${isCredit ? 'Credit' : 'Debit'}</li>
       <li>Status: Completed</li>
     </ul>
     <p>Your wallet has been updated. You can view your complete transaction history in your wallet.</p>
-    <a href="${process.env.FRONTEND_URL}/wallet" style="background-color: #4CAF50; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block; margin-top: 10px;">View Wallet</a>
+    <a href="${escapeHtml(process.env.FRONTEND_URL)}/wallet" style="background-color: #4CAF50; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block; margin-top: 10px;">View Wallet</a>
   `;
-  
-  return sendEmail(email, 'Wallet Transaction', html);
+
+  return { subject: summary, html };
+};
+
+export const sendWalletEmail = async (email, walletDetails) => {
+  const { subject, html } = buildWalletEmail(walletDetails);
+  return sendEmail(email, subject, html);
 };

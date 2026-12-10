@@ -307,8 +307,28 @@ async function runTests() {
 
   console.log('  ✅ Test 6 Passed (Fixed N_pop denominator invariant, E_0 = 1, unseen accounts neutral, Ville threshold preserved)\n');
 
+  // Test 7: ingestAction forwards event-state options (N_pop) to getEventState
+  console.log('▶️ Test 7: ingestAction honours { nPop } on first ingestion');
+  const engine7 = new PccdEngine();
+  const ev7 = 'test-ev-ingest-options';
+  const ts7 = Date.now();
+  await engine7.ingestAction({
+    eventId: ev7, accountId: 'acc_1', tRelMs: 0, serverTsMs: ts7,
+    actionType: 'seat_view', resourceId: 'VIP-1', sectionId: 'VIP',
+  }, { nPop: 40 });
+  assert(engine7.getEventState(ev7).nPop === 40, 'N_pop passed to ingestAction must reach the event state');
+
+  // Omitting options later must not reset N_pop to the default (17).
+  await engine7.ingestAction({
+    eventId: ev7, accountId: 'acc_2', tRelMs: 100, serverTsMs: ts7 + 100,
+    actionType: 'seat_view', resourceId: 'VIP-2', sectionId: 'VIP',
+  });
+  assert(engine7.getEventState(ev7).nPop === 40, 'N_pop must stay fixed when later actions omit options');
+  assert(engine7.getAnalysisSnapshot(ev7).summary.nPop === 40, 'Snapshot must report the configured N_pop');
+  console.log('  ✅ Test 7 Passed\n');
+
   console.log('========================================');
-  console.log('  ALL PCCD UNIT TESTS PASSED (6/6) ✅');
+  console.log('  ALL PCCD UNIT TESTS PASSED (7/7) ✅');
   console.log('========================================\n');
   process.exit(0);
 }

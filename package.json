@@ -20,7 +20,7 @@
     "demo:professor": "node scripts/seed_bot_research_demo.js",
     "demo:professor-reset": "node scripts/reset_bot_research_demo.js",
     "demo:pccd": "node scripts/seed_pccd_demo.js",
-    "test": "node --test tests/lib.test.js tests/admin_access.test.js tests/config_security.test.js tests/password_hash.test.js tests/unit_pillars.test.js",
+    "test": "node --test tests/lib.test.js tests/admin_access.test.js tests/config_security.test.js tests/password_hash.test.js tests/bugfixes.test.js tests/unit_pillars.test.js",
     "test:unit": "node --test tests/lib.test.js",
     "test:pillars": "node --test tests/unit_pillars.test.js",
     "test:regression": "node --test tests/regression_search_and_lifecycle.test.js",

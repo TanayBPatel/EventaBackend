@@ -5,7 +5,7 @@ import { setSeatLock, removeSeatLock } from '../../config/redis.js';
 import { config } from '../../config/env.js';
 import { nanoid } from 'nanoid';
 import { sendBookingConfirmation } from '../../utils/emailService.js';
-import { scheduleBookingCancellation, scheduleOrganizerNotification } from '../../queue/controller.js';
+import { scheduleBookingCancellation, scheduleOrganizerNotification, scheduleEventReminder } from '../../queue/controller.js';
 import { incrementActiveConnections, decrementActiveConnections, decideAdaptiveLockStrategy } from './adaptiveController.js';
 
 export const reserveSeats = async (userIdOrOptions, eventIdParam, seatIdsParam, requestContextParam = {}) => {
@@ -330,7 +330,7 @@ export const confirmBooking = async (userId, bookingId, paymentId, options = {})
     // If userId is provided (user action), verify ownership. 
     // If null (webhook/system action), just find by ID.
     let query = `
-      SELECT b.*, e.title as event_title, e.start_date, u.email
+      SELECT b.*, e.title as event_title, e.start_date, e.venue, u.email
       FROM bookings b
       JOIN events e ON b.event_id = e.id
       JOIN users u ON b.user_id = u.id
@@ -442,8 +442,11 @@ export const confirmBooking = async (userId, bookingId, paymentId, options = {})
       tickets,
       organizerId: organizerResult.rows[0]?.organizer_id || null,
       email: booking.email,
+      userId: booking.user_id,
+      eventId: booking.event_id,
       eventTitle: booking.event_title,
       eventDate: booking.start_date,
+      venue: booking.venue,
       seatNumbers: seatsResult.rows.map(s => s.seat_number),
       totalAmount: booking.total_amount,
       idempotency: false,
@@ -464,6 +467,21 @@ export const confirmBooking = async (userId, bookingId, paymentId, options = {})
     });
   } catch (error) {
     console.error('❌ Booking confirmation email failed (non-fatal):', error?.message || error);
+  }
+
+  // Runs for every confirmation path (API, Polar webhook, dev simulation).
+  try {
+    await scheduleEventReminder({
+      userId: result.userId,
+      bookingId,
+      eventId: result.eventId,
+      title: result.eventTitle,
+      startTime: result.eventDate,
+      venue: result.venue,
+      email: result.email,
+    });
+  } catch (error) {
+    console.error('❌ Event reminder scheduling failed (non-fatal):', error?.message || error);
   }
 
   if (result.organizerId) {

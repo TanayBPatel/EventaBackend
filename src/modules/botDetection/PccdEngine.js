@@ -199,9 +199,16 @@ export class PccdEngine {
   }
 
   /**
-   * Ingest a single scarce action streaming
+   * Ingest a single scarce action streaming.
+   *
+   * @param {object} action
+   * @param {object|number} [options] Event-state options forwarded to
+   *   getEventState, e.g. `{ nPop }` (fixed population N_pop). Lets a caller
+   *   that never called getEventState directly still set N_pop on the first
+   *   action instead of silently getting the default (17). Omit it to keep the
+   *   event's current N_pop.
    */
-  async ingestAction(action, _options = {}) {
+  async ingestAction(action, options = {}) {
     const {
       eventId,
       accountId,
@@ -212,7 +219,7 @@ export class PccdEngine {
       sectionId,
     } = action;
 
-    const state = this.getEventState(eventId, serverTsMs - tRelMs);
+    const state = this.getEventState(eventId, serverTsMs - tRelMs, options);
     state.accounts.add(accountId);
 
     const scarceActions = [
@@ -500,7 +507,7 @@ export class PccdEngine {
   /**
    * Snapshot current analysis for API and Dashboard
    */
-  getAnalysisSnapshot(eventId, _options = {}) {
+  getAnalysisSnapshot(eventId) {
     const state = this.eventStates.get(eventId);
     if (!state) {
       return {

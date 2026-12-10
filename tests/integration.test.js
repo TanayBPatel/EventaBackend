@@ -31,7 +31,9 @@ import { pool } from '../src/config/database.js';
 import redis, { removeSeatLock } from '../src/config/redis.js';
 import { polar } from '../src/config/polar.js';
 import { meiliClient } from '../src/config/meilisearch.js';
-import { reserveSeats } from '../src/modules/bookings/service.js';
+import { reserveSeats, confirmBooking } from '../src/modules/bookings/service.js';
+import { completeMarketplacePurchase } from '../src/modules/marketplace/service.js';
+import { scheduleEventReminder } from '../src/queue/controller.js';
 import { resetActiveConnections, recordEventDemand } from '../src/modules/bookings/adaptiveController.js';
 import { evaluateBookingRisk } from '../src/utils/botDetectionEngine.js';
 import { validateQRCode, markTicketAsUsed } from '../src/modules/scan/service.js';
@@ -540,5 +542,94 @@ describe('Lifecycle guards', () => {
       assert.match(err.message, /EXPIRED/);
       return true;
     });
+  });
+});
+
+// ── Notifications and resale records (bugs found by the lint pass) ─────────
+
+describe('Booking reminders and marketplace payment records', () => {
+  let future;
+
+  before(async () => {
+    future = await createEvent({ title: `CI FUTURE EVENT ${RUN}`, startOffsetMs: 72 * 3600 * 1000 });
+  });
+
+  test('confirming a booking schedules one reminder 24h before the event', async () => {
+    const buyer = await createUser('reminder-buyer');
+    const booking = await reserveSeats(buyer.id, future.eventId, [future.seats[0].id], {
+      ipHash: `it-${RUN}-reminder-ip`,
+      userAgentHash: `it-${RUN}-reminder-ua`,
+    });
+
+    await confirmBooking(buyer.id, booking.id, `it_pay_${RUN}`, { allowExpired: true });
+
+    const job = await notificationQueue.getJob(`event-reminder-${booking.id}`);
+    assert.ok(job, 'reminder job must exist for the confirmed booking');
+    assert.equal(job.data.userId, buyer.id);
+    assert.equal(job.data.metadata.eventId, future.eventId);
+
+    // Event starts in 72h, so the reminder is due in ~48h (not 1 minute).
+    const expected = 48 * 3600 * 1000;
+    assert.ok(
+      Math.abs(job.opts.delay - expected) < 5 * 60 * 1000,
+      `delay ${job.opts.delay}ms should be ~48h`
+    );
+
+    const emailJob = await emailQueue.getJob(`event-reminder-email-${booking.id}`);
+    assert.ok(emailJob, 'reminder email job must exist');
+    assert.ok(emailJob.data.eventTime, 'reminder email must carry the event start time');
+
+    // Scheduling again for the same booking must not create a duplicate.
+    await scheduleEventReminder({
+      userId: buyer.id,
+      bookingId: booking.id,
+      eventId: future.eventId,
+      title: 'dup',
+      startTime: new Date(Date.now() + 72 * 3600 * 1000),
+      email: buyer.email,
+    });
+    const delayed = await notificationQueue.getDelayed();
+    const forBooking = delayed.filter((j) => j.id === `event-reminder-${booking.id}`);
+    assert.equal(forBooking.length, 1, 'exactly one reminder per booking');
+
+    await Promise.allSettled([job.remove(), emailJob.remove()]);
+  });
+
+  test('a completed resale records the buyer, payment id and sale time', async () => {
+    const seller = await createUser('resale-seller');
+    const buyer = await createUser('resale-buyer');
+    const ticketId = await createTicket({
+      eventId: future.eventId,
+      seatId: future.seats[1].id,
+      userId: seller.id,
+      isLocked: false,
+    });
+    const { rows: listing } = await pool.query(
+      `INSERT INTO marketplace_listings (ticket_id, seller_id, price, status)
+       VALUES ($1, $2, 40.00, 'ACTIVE') RETURNING id`,
+      [ticketId, seller.id]
+    );
+    const paymentId = `polar_order_it_${RUN}`;
+
+    const result = await completeMarketplacePurchase(listing[0].id, buyer.id, paymentId);
+    assert.ok(result?.newTicketId, 'buyer must receive a re-issued ticket');
+
+    const { rows } = await pool.query(
+      `SELECT status, buyer_id, payment_id, sold_at FROM marketplace_listings WHERE id = $1`,
+      [listing[0].id]
+    );
+    assert.equal(rows[0].status, 'SOLD');
+    assert.equal(rows[0].buyer_id, buyer.id);
+    assert.equal(rows[0].payment_id, paymentId);
+    assert.ok(rows[0].sold_at instanceof Date, 'sold_at must be set');
+
+    // A redelivered webhook for the same listing is a no-op and keeps the record.
+    const again = await completeMarketplacePurchase(listing[0].id, buyer.id, 'polar_order_duplicate');
+    assert.equal(again?.idempotency, true);
+    const { rows: after } = await pool.query(
+      `SELECT payment_id FROM marketplace_listings WHERE id = $1`,
+      [listing[0].id]
+    );
+    assert.equal(after[0].payment_id, paymentId);
   });
 });
